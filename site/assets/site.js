@@ -3,12 +3,15 @@
   const $ = id => document.getElementById(id);
   const form = $('builder');
 
+  const setup = channel => `SET allow_extension_repositories = 'allowed';
+CREATE EXTENSION REPOSITORY ${cat.names[channel]}
+  WITH PREFIX 'https://${cat.hosts[channel]}/${channel}';`;
+
   const sql = (name, channel, version) => {
-    const host = cat.hosts[channel];
-    const lines = [`CREATE EXTENSION REPOSITORY IF NOT EXISTS ${host};`];
-    for (const r of cat.extensions[name].requires) lines.push(`INSTALL ${r} FROM ${host};`, `LOAD ${r} FROM ${host};`);
-    lines.push(`INSTALL ${name} FROM ${host}${version ? ` VERSION '${version}'` : ''};`, `LOAD ${name} FROM ${host};`);
-    return lines.join('\n');
+    const repo = cat.names[channel];
+    const pin = version ? ` VERSION '${version}'` : '';
+    return [...cat.extensions[name].requires, name]
+      .map(n => `INSTALL ${n} FROM ${repo}${n === name ? pin : ''};\nLOAD ${n} FROM ${repo};`).join('\n');
   };
 
   const update = changed => {
@@ -26,6 +29,7 @@
     }
     if (ext.requires.length) note += `${note ? ' ' : ''}${name} needs ${ext.requires.join(' and ')}, so that is loaded first.`;
     $('b-note').textContent = note;
+    $('b-setup').textContent = setup(channel.value);
     $('b-sql').textContent = sql(name, channel.value, $('b-ver').value);
   };
 

@@ -6,6 +6,10 @@
   "stable": "extensions.hugr-lab.com",
   "nightly": "extensions-nightly.hugr-lab.com"
  },
+ "names": {
+  "stable": "hugr",
+  "nightly": "hugr_nightly"
+ },
  "extensions": [
   {
    "name": "mssql",

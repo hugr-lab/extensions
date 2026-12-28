@@ -26,14 +26,17 @@ def archs(ext, system):
     return [ARCH[p.split("_", 1)[1]] for p in ext["platforms"] if p.startswith(system + "_")]
 
 
-def commands(cat, ext, channel, version=""):
+def setup(cat, channel):
+    """The SQL that adds a repository under its short name; site.js builds the same text."""
+    return ("SET allow_extension_repositories = 'allowed';\n"
+            f"CREATE EXTENSION REPOSITORY {cat['names'][channel]}\n"
+            f"  WITH PREFIX 'https://{cat['hosts'][channel]}/{channel}';")
+
+
+def commands(cat, ext, channel):
     """The SQL that installs and loads an extension; site.js builds the same text."""
-    host = cat["hosts"][channel]
-    pin = f" VERSION '{version}'" if version else ""
-    lines = [f"CREATE EXTENSION REPOSITORY IF NOT EXISTS {host};"]
-    for name in ext["requires"]:
-        lines += [f"INSTALL {name} FROM {host};", f"LOAD {name} FROM {host};"]
-    return "\n".join(lines + [f"INSTALL {ext['name']} FROM {host}{pin};", f"LOAD {ext['name']} FROM {host};"])
+    repo = cat["names"][channel]
+    return "\n".join(f"INSTALL {name} FROM {repo};\nLOAD {name} FROM {repo};" for name in ext["requires"] + [ext["name"]])
 
 
 def channel_of(ext, wanted):
@@ -61,11 +64,14 @@ def builder(cat, ext, channel, choose):
 <span>at <select id="b-ver" aria-label="Version"><option value="">the latest version</option>{versions}</select></span>
 </form>
 <p class="say-note" id="b-note" role="status"></p>
+<p class="step">Once on each machine, add the repository</p>
+{code(setup(cat, channel), "b-setup")}
+<p class="step">Then install and load</p>
 {code(commands(cat, ext, channel), "b-sql")}"""
 
 
 def page(cat, title, description, body, root):
-    data = {"hosts": cat["hosts"], "extensions": {
+    data = {"hosts": cat["hosts"], "names": cat["names"], "extensions": {
         e["name"]: {"requires": e["requires"], "stable": [v["version"] for v in e["stable"]],
                     "nightly": [v["version"] for v in e["nightly"]]} for e in cat["extensions"]}}
     embedded = json.dumps(data).replace("<", "\\u003c")
@@ -123,10 +129,12 @@ def index(cat, channel):
 <td data-l="Stable">{stable}</td><td data-l="Nightly">{night}</td>
 <td data-l="Runs on"><ul class="plats">{plats}</ul></td>
 <td class="n" data-l="Downloads here last week">{number(ext['downloads'])}</td><td class="n" data-l="In community last week">{community}</td></tr>""")
+    host = cat["hosts"]["stable"]
+    by_host = f"CREATE EXTENSION REPOSITORY {host};\nINSTALL {first['name']} FROM {host};"
     body = f"""<section class="hero"><div class="in">{RINGS}
 <h1>DuckDB extensions, signed by hugr-lab</h1>
 {builder(cat, first, channel_of(first, channel), True)}
-<p class="fine">Needs DuckDB 2.0.1 or later. Keep the <code>FROM</code> in <code>LOAD</code>: without it DuckDB looks
+<p class="fine">Needs DuckDB 2.0 or later. Keep the <code>FROM</code> in <code>LOAD</code>: without it DuckDB looks
 only among its own and the community extensions.</p>
 </div></section>
 <section class="in list" id="extensions">
@@ -152,8 +160,9 @@ stay available. Use it to try a fix before its release.</p>
 from here that one of them did not sign.</p>
 <p>Each repository has its own two keys: one in use and one spare.
 {"Their fingerprints will be listed here once the keys exist." if cat.get("sample") else ""}</p>
-<p>On DuckDB 2.0.0, add the repository by its address:</p>
-{code("SET allow_extension_repositories = 'allowed';" + chr(10) + "CREATE EXTENSION REPOSITORY hugr" + chr(10) + "  WITH PREFIX 'https://" + cat["hosts"]["stable"] + "/stable';")}
+<p>The <code>SET</code> allows adding a repository by its address, in this session only. From DuckDB 2.0.1 you can do
+without it and add the repository by its host. The host is then its name:</p>
+{code(by_host)}
 </div></div></section>"""
     return page(cat, "hugr-lab extensions for DuckDB",
                 "Signed DuckDB extensions by hugr-lab: SQL Server, DuckLake, secrets, access control and more.", body, "")
