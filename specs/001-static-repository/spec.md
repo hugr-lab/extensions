@@ -64,9 +64,10 @@ one. A workflow runs on a schedule and by hand, and looks for new finished build
 
 1. **Select.** A run counts only if its event is `push`, its head repository is the extension's own and not a fork, its
    workflow is the listed one, and its ref is `main` (nightly) or a tag `v*` with a published GitHub release (stable).
-   Drafts and pre-releases are skipped.
+   Drafts and pre-releases are skipped, and so are the releases of an extension marked `soon`, until it is announced.
 2. **Check**, without secrets: the footer's name, platform, DuckDB version and extension version. In stable the version
-   equals the tag. DuckDB does not compare a path's version with the footer's, so this check is the only one.
+   equals the tag; in nightly it is the commit, or the tag of that commit. DuckDB does not compare
+   a path's version with the footer's, so this check is the only one.
 3. **Sign**, in the channel's environment. This job builds and runs no code of the extensions.
 4. **Upload**: versioned files, then current ones, then `index.json` and the site.
 5. **Verify** from the live address: every signature, and on linux_amd64 `INSTALL` with and without `VERSION`, and `LOAD`.

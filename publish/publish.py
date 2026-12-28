@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Turns finished builds of our extensions into a signed DuckDB extension repository, as a folder.
 
-  publish.py fetch  --channel nightly|stable --out <builds> [--only <name>]
-      Picks the newest build of each extension that may be published, downloads it with gh and checks it.
+  publish.py fetch  --channel nightly|stable --out <builds> [--only <name>] [--published <index.json>]
+      Picks the newest build of each extension that may be published, downloads it with gh and checks it. A build that
+      the index of the repository already lists is left out.
   publish.py sign   --channel ... --builds <builds> --key <private.pem> --out <folder>
       Checks the builds again, signs them and lays them out as DuckDB asks for them.
   publish.py verify --channel ... --folder <folder> --key <public.pem>
@@ -49,18 +50,21 @@ def footer(data):
     return {"platform": platform, "duckdb": duckdb, "version": version}
 
 
-def check(data, platform, duckdb, channel, ref, commit):
-    """The footer agrees with where the build came from. DuckDB itself does not compare the version."""
+def check(data, platform, duckdb):
+    """The version in the footer, if the file is for this platform and DuckDB."""
     found = footer(data)
     if found["platform"] != platform or found["duckdb"] != duckdb:
         raise Refused(f"built for {found['duckdb']} {found['platform']}, expected {duckdb} {platform}")
-    version = found["version"]
-    if channel == "stable":
-        if not TAG.fullmatch(ref) or version != ref:
-            raise Refused(f"version {version!r} in a build of the tag {ref!r}")
-    elif not COMMIT.fullmatch(version) or not commit.startswith(version):
-        raise Refused(f"version {version!r} in a build of the commit {commit}")
-    return version
+    return found["version"]
+
+
+def belongs(version, ref, commit):
+    """The version names the build: the tag, or the commit of main. DuckDB itself does not compare it."""
+    if ref == "main":
+        if not COMMIT.fullmatch(version) or not commit.startswith(version):
+            raise Refused(f"version {version!r} in a build of the commit {commit}")
+    elif not TAG.fullmatch(ref) or version != ref:
+        raise Refused(f"version {version!r} in a build of the tag {ref!r}")
 
 
 def digest(data):
@@ -108,6 +112,11 @@ def publishable(run, source, file, ref, commit=None):
             and run["head_branch"] == ref and commit in (None, run["head_sha"]))
 
 
+def tagged(repo, tag, api=gh):
+    """The commit a tag names; a branch of the same name does not count."""
+    return json.loads(api(f"repos/{repo}/commits/refs/tags/{tag}"))["sha"]
+
+
 def select(source, channel, api=gh):
     """The newest run to publish and its ref; None while an extension has no release."""
     repo, file, ref, commit = source["repo"], workflow(source, channel), "main", None
@@ -117,7 +126,7 @@ def select(source, channel, api=gh):
         if not releases:
             return None
         ref = max(releases, key=lambda r: [int(n) for n in r["tag_name"][1:].split(".")])["tag_name"]
-        commit = json.loads(api(f"repos/{repo}/commits/refs/tags/{ref}"))["sha"]
+        commit = tagged(repo, ref, api)
     runs = json.loads(api(f"repos/{repo}/actions/workflows/{file}/runs"
                           f"?branch={ref}&event=push&status=success&per_page=30"))["workflow_runs"]
     runs = [run for run in runs if publishable(run, source, file, ref, commit)]
@@ -146,18 +155,22 @@ def native(artifacts, name, duckdb):
     return {platform: a["id"] for platform, a in found.items()}
 
 
-def fetch(source, channel, duckdb, out):
+def fetch(source, channel, duckdb, out, published=()):
     chosen = select(source, channel)
     if not chosen:
         return None
     run, ref = chosen
+    if published and run["id"] < published[0]["run"]:
+        return None  # an older build does not take the place of a newer one
+    if any(build["run"] == run["id"] and build["duckdb"] == duckdb for build in published):
+        return None
     name, repo = source["name"], source["repo"]
     listed = json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100"))["artifacts"]
     wanted = native(listed, name, duckdb)
 
     def download(platform):
         data = binary(gh(f"repos/{repo}/actions/artifacts/{wanted[platform]}/zip"), name)
-        version = check(data, platform, duckdb, channel, ref, run["head_sha"])
+        version = check(data, platform, duckdb)
         write(os.path.join(out, name, platform + SUFFIX), data)
         return version
 
@@ -165,7 +178,11 @@ def fetch(source, channel, duckdb, out):
         versions = set(pool.map(download, wanted))
     if len(versions) != 1:
         raise Refused(f"several versions in one run: {sorted(versions)}")
-    build = {"name": name, "version": versions.pop(), "ref": ref, "commit": run["head_sha"], "run": run["id"],
+    version = versions.pop()
+    if ref == "main" and TAG.fullmatch(version) and tagged(repo, version) == run["head_sha"]:
+        ref = version  # a build of main made after the commit got its tag carries the tag
+    belongs(version, ref, run["head_sha"])
+    build = {"name": name, "version": version, "ref": ref, "commit": run["head_sha"], "run": run["id"],
              "date": run["created_at"][:10], "duckdb": duckdb, "platforms": sorted(wanted)}
     write(os.path.join(out, name, "build.json"), json.dumps(build, indent=1).encode())
     return build
@@ -194,14 +211,21 @@ def cmd_fetch(args):
     sources = [s for s in config["extensions"] if args.only in (None, s["name"])]
     if not sources:
         raise Refused(f"{args.only} is not in sources.json")
+    if args.channel == "stable":
+        for source in sources:
+            if source.get("soon"):
+                print(f"{source['name']}: held back until it is announced")
+        sources = [s for s in sources if not s.get("soon")]
+    published = json.loads(read(args.published))["extensions"] if args.published else {}
     failed = False
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        jobs = [(s["name"], pool.submit(fetch, s, args.channel, config["duckdb"], args.out)) for s in sources]
+        jobs = [(s["name"], pool.submit(fetch, s, args.channel, config["duckdb"], args.out,
+                                        published.get(s["name"], ()))) for s in sources]
         for name, job in jobs:
             try:
                 build = job.result()
                 print(f"{name}: " + (f"{build['version']}, {', '.join(build['platforms'])}" if build
-                                     else f"nothing to publish in {args.channel}"))
+                                     else f"nothing new for {args.channel}"))
             except (Refused, zipfile.BadZipFile) as e:
                 failed = True
                 print(f"{name}: refused, {e}")
@@ -216,10 +240,11 @@ def cmd_sign(args):
         if not os.path.isfile(os.path.join(args.builds, name, "build.json")):
             continue  # refused while it was fetched
         build = json.loads(read(os.path.join(args.builds, name, "build.json")))
+        belongs(build["version"], build["ref"], build["commit"])
 
         def sign(platform):
             data = read(os.path.join(args.builds, name, platform + SUFFIX))
-            version = check(data, platform, build["duckdb"], args.channel, build["ref"], build["commit"])
+            version = check(data, platform, build["duckdb"])
             if version != build["version"] or name != build["name"]:
                 raise Refused(f"{name}: the build does not match its description")
             packed = gzip.compress(signed(data, args.key), 6, mtime=0)
@@ -264,6 +289,7 @@ def main():
             command.add_argument("--" + option, required=True)
         if name == "fetch":
             command.add_argument("--only")
+            command.add_argument("--published")
     args = parser.parse_args()
     try:
         raise SystemExit(1 if args.run(args) else 0)

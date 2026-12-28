@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,24 +83,22 @@ class Select(unittest.TestCase):
 
 
 class Check(unittest.TestCase):
-    def check(self, data, channel="nightly", ref="main"):
-        return publish.check(data, "linux_amd64", "v2.0.1", channel, ref, COMMIT)
+    def check(self, data, ref="main"):
+        version = publish.check(data, "linux_amd64", "v2.0.1")
+        publish.belongs(version, ref, COMMIT)
+        return version
 
     def test_what_belongs(self):
         self.assertEqual(self.check(extension()), "0123456789")
-        self.assertEqual(self.check(extension("v0.1.0"), "stable", "v0.1.0"), "v0.1.0")
+        self.assertEqual(self.check(extension("v0.1.0"), "v0.1.0"), "v0.1.0")
 
     def test_what_does_not(self):
-        for data, channel, ref in ((extension(platform="osx_arm64"), "nightly", "main"),
-                                   (extension(duckdb="v2.0.0"), "nightly", "main"),
-                                   (extension("fedcba9876"), "nightly", "main"),
-                                   (extension("v0.1.0"), "nightly", "main"),
-                                   (extension(""), "nightly", "main"),
-                                   (extension("v0.1.1"), "stable", "v0.1.0"),
-                                   (extension("../../x"), "stable", "../../x"),
-                                   (b"x" * 2000, "nightly", "main"), (b"", "nightly", "main")):
+        for data, ref in ((extension(platform="osx_arm64"), "main"), (extension(duckdb="v2.0.0"), "main"),
+                          (extension("fedcba9876"), "main"), (extension("v0.1.0"), "main"), (extension(""), "main"),
+                          (extension("v0.1.1"), "v0.1.0"), (extension("../../x"), "../../x"),
+                          (b"x" * 2000, "main"), (b"", "main")):
             with self.assertRaises(publish.Refused):
-                self.check(data, channel, ref)
+                self.check(data, ref)
 
     def test_all_files_of_a_run_or_none(self):
         def listed(platform, duckdb="v2.0.1", expired=False):
@@ -116,6 +115,38 @@ class Check(unittest.TestCase):
                       ["demo.duckdb_extension", "more"]):
             with self.assertRaises(publish.Refused):
                 publish.binary(archive(names), "demo")
+
+
+class Fetch(unittest.TestCase):
+    def fetch(self, version, tag_commit=COMMIT, published=()):
+        def gh(path):
+            if path.endswith("/zip"):
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, "w") as z:
+                    z.writestr("demo.duckdb_extension", extension(version, size=2000))
+                return out.getvalue()
+            if "/artifacts" in path:
+                return json.dumps({"artifacts": [{"name": "demo-v2.0.1-extension-linux_amd64", "id": 7,
+                                                  "expired": False}]})
+            return json.dumps({"sha": tag_commit} if "/commits/" in path else {"workflow_runs": [{
+                **RUN, "id": 5, "created_at": "2026-12-28T10:00:00Z"}]})
+        with tempfile.TemporaryDirectory() as out, unittest.mock.patch.object(publish, "gh", gh), \
+                unittest.mock.patch.object(publish.select, "__defaults__", (gh,)), \
+                unittest.mock.patch.object(publish.tagged, "__defaults__", (gh,)):
+            build = publish.fetch(SOURCE, "nightly", "v2.0.1", out, published)
+            self.assertEqual(os.path.isfile(os.path.join(out, "demo", "build.json")), build is not None)
+            return build
+
+    def test_main_names_its_commit_or_the_tag_of_it(self):
+        self.assertEqual(self.fetch("0123456789")["ref"], "main")
+        self.assertEqual(self.fetch("v0.1.0")["ref"], "v0.1.0")
+        with self.assertRaises(publish.Refused):
+            self.fetch("v0.1.0", tag_commit="f" * 40)
+
+    def test_only_what_is_new(self):
+        for run, duckdb, new in ((5, "v2.0.1", False), (6, "v2.0.1", False), (5, "v2.0.0", True), (4, "v2.0.1", True)):
+            build = self.fetch("0123456789", published=[{"run": run, "duckdb": duckdb}])
+            self.assertEqual(build is not None, new, (run, duckdb))
 
 
 class SignAndVerify(unittest.TestCase):
