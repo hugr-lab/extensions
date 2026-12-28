@@ -1,0 +1,68 @@
+<section class="in story">
+<h2>One DuckDB, many people, and each sees only their part</h2>
+<p>DuckDB itself has no users and no permissions. acl adds them: people work with tables that you publish for their role,
+and every statement is rewritten before it runs, so it reaches only the rows and columns they may see.</p>
+<div class="steps">
+<div><h3>Say what a role may see</h3>
+<sql>ACL ADMIN CREATE VIRTUAL TABLE shop.orders
+  AS warehouse.main.orders;
+ACL ADMIN CREATE ROLE analyst
+  CLAIMS (tenant = 'acme');
+ACL ADMIN GRANT CATALOG shop
+  TO ROLE analyst MAIN;
+ACL ADMIN GRANT TABLE shop.orders TO ROLE analyst
+  WITH (select)
+  RLS (tenant = acl_claim('tenant'))
+  MASK (email AS '***');</sql></div>
+<div><h3>Query as that role</h3>
+<sql>ACL ROLE "analyst"
+  SELECT id, email, amount FROM orders;
+-- only the rows of acme, and every email is ***
+
+ACL ROLE "analyst"
+  SELECT * FROM warehouse.main.orders;
+-- refused: the real table is not visible</sql></div>
+</div>
+<h2>What you get</h2>
+<ul class="gains">
+<li><b>Rows and columns by role.</b> Row filters, masks and hidden columns, for reads and for writes.</li>
+<li><b>Your company login.</b> Tokens of your OpenID Connect provider are checked by acl, and roles come from their
+claims.</li>
+<li><b>Clients connect directly.</b> Through Arrow Flight SQL, for example DBeaver and Python. Another DuckDB can
+connect too, once you open the quack door.</li>
+<li><b>Functions are controlled too.</b> Reading files, environment variables and settings needs a grant of its own, and
+people cannot change the server's settings.</li>
+</ul>
+<h2>Set it up</h2>
+<div class="steps">
+<div><h3>1. A place for the rules</h3>
+<sql>ATTACH 'policy.duckdb' AS store;
+SELECT acl_use_db('store', 'acl', true);
+ATTACH 'warehouse.duckdb' AS warehouse;
+
+-- only while you write the first rules
+SET GLOBAL acl_allow_anonymous_admin = true;
+ACL ADMIN CREATE VIRTUAL CATALOG shop;
+-- ... your tables, roles and grants ...
+SET GLOBAL acl_allow_anonymous_admin = false;</sql></div>
+<div><h3>2. Let people in</h3>
+<sql>-- before the last line on the left
+ACL ADMIN CREATE ISSUER
+  'https://login.example.com/realm'
+  AUDIENCES ('duckdb') ROLE CLAIM 'roles';
+
+-- after it: Arrow Flight SQL, with TLS
+SELECT acl_flight_serve(
+  'grpc+tls://0.0.0.0:31337',
+  'cert.pem', 'key.pem');</sql></div>
+</div>
+<p>All steps are in <a href="https://hugr-lab.github.io/duckdb-acl/getting-started">Getting started</a>.</p>
+<h2>Good to know</h2>
+<ul class="facts">
+<li>There is no release yet: what you install is the latest build of <code>main</code>, and it may change.</li>
+<li>The rules hold for those who connect through acl or through a gateway of yours that puts <code>ACL</code> in front of
+each statement. The gateway must check who the user is, and must not pass on a prefix the user wrote. Who can open DuckDB
+itself is not limited by them.</li>
+<li>To send its audit to your monitoring, add <a href="https://hugr-lab.com/extensions/acl_otel/">acl_otel</a>.</li>
+</ul>
+</section>

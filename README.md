@@ -1,9 +1,9 @@
 # hugr-lab extensions for DuckDB
 
-The signed extension repositories of hugr-lab, and the site that describes them. Nothing is published yet: the design is
-in [specs/001-static-repository](specs/001-static-repository/spec.md).
+The signed extension repositories of hugr-lab, and the site that describes them: https://hugr-lab.com/extensions/. The
+design is in [specs/001-static-repository](specs/001-static-repository/spec.md).
 
-Planned use, with DuckDB 2.0 or later:
+Use, with DuckDB 2.0 or later:
 
 ```sql
 -- once on each machine

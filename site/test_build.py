@@ -148,7 +148,7 @@ class Pages(unittest.TestCase):
         self.assertIn("tsql-card.png?v=", page)
         self.assertNotIn("<sql>", page)
         self.assertNotIn("asset:", page)
-        other = build.detail(CATALOG, extension(CATALOG, "tresor"))
+        other = build.detail(CATALOG, extension(CATALOG, "cpt"))
         self.assertNotIn('class="in story"', other)
         self.assertIn("social-card.png", other)
 
