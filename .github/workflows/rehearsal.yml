@@ -40,4 +40,4 @@ jobs:
           jq -n --rawfile key "$RUNNER_TEMP/public.pem" '{version: 1, signature_keys: [$key]}' \
             > site/nightly/.well-known/duckdb-extension-repo.json
           publish/install_check.sh cli/duckdb "$PWD/site/nightly" tsql \
-            "$(jq -r .version builds/tsql/build.json)"
+            "$(jq -r .version builds/tsql/main/build.json)"

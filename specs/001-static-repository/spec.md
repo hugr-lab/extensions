@@ -57,14 +57,29 @@ One bucket per host. `<ch>` is `stable` or `nightly`.
 - Caching: `no-cache` for `.well-known`, current builds and the site; `immutable` for versioned paths. No
   `Content-Encoding`, and no redirect on a path that `INSTALL` reads.
 
+## Release candidates
+
+Decided by the owner on 2026-12-28: release candidates come from our repository only, and only by their version.
+
+- A tag with a hyphen (`v0.4.0-rc1`) is a candidate. Stable publishes the newest one of a version later than the last
+  release, at its versioned path only: `INSTALL mssql FROM hugr VERSION 'v0.4.0-rc1'`. `INSTALL mssql FROM hugr` goes on
+  giving the last release, and fails if there is none.
+- DuckDB 2.0.1 does not remember that a version was asked for. Checked with signed files:
+  - `UPDATE EXTENSIONS` replaces an installed candidate with the last release, which is older.
+  - Without a release it stops with a 404, and extensions not reached by then are not updated.
+  - `UPDATE EXTENSIONS (mssql)` says "not installed" for anything installed from a repository by name. What works is
+    `FORCE INSTALL mssql FROM hugr`, with or without `VERSION`.
+- So an extension should have a release before its first candidate, where possible.
+
 ## Publication
 
-`publish/sources.json` lists each extension: name, repository, workflow, and the workflow of its releases if it is another
-one. A workflow runs on a schedule and by hand, and looks for new finished builds.
+`publish/sources.json` lists each extension: name, repository, workflow, the workflow of its releases if it is another
+one, and the first release to publish if earlier ones have no usable build. A workflow runs on a
+schedule and by hand, and looks for new finished builds.
 
 1. **Select.** A run counts only if its event is `push`, its head repository is the extension's own and not a fork, its
    workflow is the listed one, and its ref is `main` (nightly) or a tag `v*` with a published GitHub release (stable).
-   Drafts and pre-releases are skipped, and so are the releases of an extension marked `soon`, until it is announced.
+   Drafts are skipped, and so are the releases of an extension marked `soon`, until it is announced.
 2. **Check**, without secrets: the footer's name, platform, DuckDB version and extension version. In stable the version
    equals the tag; in nightly it is the commit, or the tag of that commit. DuckDB does not compare
    a path's version with the footer's, so this check is the only one.

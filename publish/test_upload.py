@@ -48,7 +48,7 @@ class Upload(unittest.TestCase):
                  "run": run, "commit": "c", "ref": "main", "platforms": ["linux_amd64", "osx_arm64"]}
         for channel in ("nightly", "stable"):
             for platform in build["platforms"]:
-                for place in publish.places(build, platform):
+                for place in publish.places(build, platform, channel):
                     packed = gzip.compress((content or build["version"]).encode() * 99, level, mtime=0)
                     publish.write(os.path.join(self.tmp, "site", channel, place), packed)
         return build
@@ -101,6 +101,17 @@ class Upload(unittest.TestCase):
         self.upload(self.build(5))
         self.assertEqual(self.upload(self.build(4)), [])
         self.assertEqual(self.current(), f"{5:010x}")
+
+    def test_a_candidate_leaves_the_current_release(self):
+        rc = self.build(3, "v0.4.0-rc1")
+        self.upload(self.build(1, "v0.3.0"), rc, channel="stable")
+        self.assertEqual((self.current("stable")[:6], self.index()), ("v0.3.0", ["v0.4.0-rc1", "v0.3.0"]))
+        self.upload(self.build(2, "v0.3.1"), channel="stable")
+        self.assertEqual((self.current("stable")[:6], self.index()), ("v0.3.1", ["v0.4.0-rc1", "v0.3.1", "v0.3.0"]))
+
+    def test_a_candidate_alone_has_no_current_build(self):
+        self.upload(self.build(1, "v0.4.0-rc1"), channel="stable")
+        self.assertFalse([key for key in self.bucket.files if key.startswith("stable/v2.0.1/")])
 
     def test_nightly_keeps_thirty_and_stable_all(self):
         for channel in ("nightly", "stable"):

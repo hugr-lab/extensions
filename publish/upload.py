@@ -85,12 +85,6 @@ def documents(channel, keys):
             f"{channel}/{DOCUMENT}": as_json({"version": 1, "signature_keys": pems})}
 
 
-def built(folder):
-    """The builds that were fetched, by name."""
-    paths = [os.path.join(folder, name, "build.json") for name in sorted(os.listdir(folder))]
-    return [json.loads(read(path)) for path in paths if os.path.isfile(path)]
-
-
 def equal(key, a, b):
     """The same file; another zlib may pack the same extension into other bytes."""
     return a == b or (key.endswith(".gz") and gzip.decompress(a) == gzip.decompress(b))
@@ -111,14 +105,13 @@ def upload(bucket, channel, folder, builds, keys, today):
         known = index["extensions"].get(build["name"], [])
         if any(same(build, other) for other in known):
             print(f"{build['name']}: {build['version']} is already there")
-        elif known and build["run"] < known[0]["run"]:
-            print(f"{build['name']}: {build['version']} is older than {known[0]['version']}, left out")
+        elif publish.outdated(channel, build["version"], build["run"], known):
+            print(f"{build['name']}: {build['version']} is older than what is there, left out")
         else:
             fresh.append(build)
 
     def put(task):
-        build, platform, current = task
-        place = publish.places(build, platform)[current]
+        build, place, current = task
         key, content = f"{channel}/{place}", read(os.path.join(folder, channel, place))
         if current:
             bucket.put(key, content, FRESH)
@@ -126,12 +119,14 @@ def upload(bucket, channel, folder, builds, keys, today):
             raise Refused(f"{key} exists with another content")
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for current in (0, 1):
-            list(pool.map(put, [(b, platform, current) for b in fresh for platform in b["platforms"]]))
+        for current in (False, True):
+            list(pool.map(put, [(b, place, current) for b in fresh for platform in b["platforms"]
+                                for place in publish.places(b, platform, channel)[current:1 + current]]))
     old = []
     for build in fresh:
         entry = {key: build[key] for key in ("version", "date", "duckdb", "platforms", "commit", "run")}
         entries = [entry] + index["extensions"].get(build["name"], [])
+        entries.sort(key=lambda e: e["run"], reverse=True)
         if channel == "nightly":
             old += [(build["name"], gone) for gone in entries[KEEP:]]
             entries = entries[:KEEP]
@@ -142,7 +137,7 @@ def upload(bucket, channel, folder, builds, keys, today):
         bucket.put("index.json", as_json(index), FRESH)
     for name, gone in old:
         for platform in gone["platforms"]:
-            bucket.delete(f"{channel}/{publish.places({**gone, 'name': name}, platform)[0]}")
+            bucket.delete(f"{channel}/{publish.places({**gone, 'name': name}, platform, channel)[0]}")
         print(f"{name}: removed {gone['version']}")
     return fresh
 
@@ -150,7 +145,8 @@ def upload(bucket, channel, folder, builds, keys, today):
 def cmd_upload(args):
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     keys = os.path.join(publish.HERE, "keys")
-    upload(Bucket(os.environ["R2_BUCKET"]), args.channel, args.folder, built(args.builds), keys, today)
+    upload(Bucket(os.environ["R2_BUCKET"]), args.channel, args.folder, list(publish.built(args.builds).values()), keys,
+           today)
 
 
 def cmd_live(args):

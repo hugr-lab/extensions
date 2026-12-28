@@ -44,42 +44,54 @@ def api(runs, releases=()):
     return answer
 
 
-def release(tag, draft=False, prerelease=False):
-    return {"tag_name": tag, "draft": draft, "prerelease": prerelease}
+def release(tag, draft=False, prerelease=False, day=1):
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "published_at": f"2026-12-{day:02}T00:00:00Z"}
 
 
 class Select(unittest.TestCase):
+    def refs(self, *releases):
+        return publish.refs(SOURCE, "stable", api([], releases))
+
     def test_the_newest_run_of_main(self):
-        run, ref = publish.select(SOURCE, "nightly", api([RUN, {**RUN, "id": 2, "run_number": 2}]))
-        self.assertEqual((run["id"], ref), (2, "main"))
+        self.assertEqual(publish.refs(SOURCE, "nightly", None), ["main"])
+        run = publish.select(SOURCE, "nightly", "main", api([RUN, {**RUN, "id": 2, "run_number": 2}]))
+        self.assertEqual(run["id"], 2)
 
     def test_only_our_own_finished_push_builds(self):
         for change in ({"event": "pull_request"}, {"conclusion": "failure"}, {"status": "in_progress"},
                        {"head_repository": {"full_name": "someone/demo"}}, {"head_repository": None},
                        {"path": ".github/workflows/other.yml"}, {"head_branch": "feature"}):
             with self.assertRaises(publish.Refused, msg=change):
-                publish.select(SOURCE, "nightly", api([{**RUN, **change}]))
+                publish.select(SOURCE, "nightly", "main", api([{**RUN, **change}]))
 
-    def test_stable_takes_the_highest_release(self):
-        releases = [release("v0.9.0"), release("v0.10.0"), release("v0.11.0", draft=True),
-                    release("v0.12.0", prerelease=True), release("v1.0.0-rc1")]
-        _, ref = publish.select(SOURCE, "stable", api([{**RUN, "head_branch": "v0.10.0"}], releases))
-        self.assertEqual(ref, "v0.10.0")
+    def test_the_highest_release(self):
+        self.assertEqual(self.refs(release("v0.9.0"), release("v0.10.0"), release("v0.11.0", draft=True),
+                                   release("v0.12.0", prerelease=True), release("latest")), ["v0.10.0"])
+        self.assertEqual(self.refs(), [])
 
-    def test_stable_wants_the_commit_the_tag_names(self):
-        moved = {**RUN, "head_branch": "v0.1.0", "head_sha": "f" * 40}
+    def test_releases_before_the_first_one_to_publish(self):
+        listed = api([], [release("v0.1.1"), release("v0.2.0-rc1", prerelease=True)])
+        self.assertEqual(publish.refs({**SOURCE, "first": "v0.2.0"}, "stable", listed), ["v0.2.0-rc1"])
+        self.assertEqual(publish.refs({**SOURCE, "first": "v0.2.1"}, "stable", listed), [])
+
+    def test_the_newest_candidate_of_a_later_version(self):
+        nine, ten = release("v0.4.0-rc9", prerelease=True, day=2), release("v0.4.0-rc10", prerelease=True, day=3)
+        self.assertEqual(self.refs(ten, release("v0.3.0"), nine), ["v0.3.0", "v0.4.0-rc10"])
+        self.assertEqual(self.refs(ten, nine), ["v0.4.0-rc10"])
+        self.assertEqual(self.refs(ten, nine, release("v0.4.0", day=4)), ["v0.4.0"])
+
+    def test_the_commit_the_tag_names(self):
+        built = {**RUN, "head_branch": "v0.1.0"}
+        self.assertEqual(publish.select(SOURCE, "stable", "v0.1.0", api([built]))["id"], 1)
         with self.assertRaises(publish.Refused):
-            publish.select(SOURCE, "stable", api([moved], [release("v0.1.0")]))
+            publish.select(SOURCE, "stable", "v0.1.0", api([{**built, "head_sha": "f" * 40}]))
 
     def test_releases_may_have_a_workflow_of_their_own(self):
         source = {**SOURCE, "release_workflow": "release.yml"}
         built = {**RUN, "head_branch": "v0.1.0", "path": ".github/workflows/release.yml"}
-        self.assertEqual(publish.select(source, "stable", api([built], [release("v0.1.0")]))[1], "v0.1.0")
+        self.assertEqual(publish.select(source, "stable", "v0.1.0", api([built]))["id"], 1)
         with self.assertRaises(publish.Refused):
-            publish.select(source, "nightly", api([{**built, "head_branch": "main"}]))
-
-    def test_no_release_is_not_an_error(self):
-        self.assertIsNone(publish.select(SOURCE, "stable", api([])))
+            publish.select(source, "nightly", "main", api([{**built, "head_branch": "main"}]))
 
 
 class Check(unittest.TestCase):
@@ -91,11 +103,13 @@ class Check(unittest.TestCase):
     def test_what_belongs(self):
         self.assertEqual(self.check(extension()), "0123456789")
         self.assertEqual(self.check(extension("v0.1.0"), "v0.1.0"), "v0.1.0")
+        self.assertEqual(self.check(extension("v0.1.0-rc1"), "v0.1.0-rc1"), "v0.1.0-rc1")
 
     def test_what_does_not(self):
         for data, ref in ((extension(platform="osx_arm64"), "main"), (extension(duckdb="v2.0.0"), "main"),
                           (extension("fedcba9876"), "main"), (extension("v0.1.0"), "main"), (extension(""), "main"),
-                          (extension("v0.1.1"), "v0.1.0"), (extension("../../x"), "../../x"),
+                          (extension("v0.1.1"), "v0.1.0"), (extension("v0.1.0"), "v0.1.0-rc1"),
+                          (extension("v0.1.0-../x"), "v0.1.0-../x"), (extension("../../x"), "../../x"),
                           (b"x" * 2000, "main"), (b"", "main")):
             with self.assertRaises(publish.Refused):
                 self.check(data, ref)
@@ -133,8 +147,8 @@ class Fetch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out, unittest.mock.patch.object(publish, "gh", gh), \
                 unittest.mock.patch.object(publish.select, "__defaults__", (gh,)), \
                 unittest.mock.patch.object(publish.tagged, "__defaults__", (gh,)):
-            build = publish.fetch(SOURCE, "nightly", "v2.0.1", out, published)
-            self.assertEqual(os.path.isfile(os.path.join(out, "demo", "build.json")), build is not None)
+            build = publish.fetch(SOURCE, "nightly", "main", "v2.0.1", out, published)
+            self.assertEqual(os.path.isfile(os.path.join(out, "demo", "main", "build.json")), build is not None)
             return build
 
     def test_main_names_its_commit_or_the_tag_of_it(self):
@@ -145,7 +159,7 @@ class Fetch(unittest.TestCase):
 
     def test_only_what_is_new(self):
         for run, duckdb, new in ((5, "v2.0.1", False), (6, "v2.0.1", False), (5, "v2.0.0", True), (4, "v2.0.1", True)):
-            build = self.fetch("0123456789", published=[{"run": run, "duckdb": duckdb}])
+            build = self.fetch("0123456789", published=[{"run": run, "duckdb": duckdb, "version": "c"}])
             self.assertEqual(build is not None, new, (run, duckdb))
 
 
@@ -161,11 +175,11 @@ class SignAndVerify(unittest.TestCase):
                            check=True, capture_output=True)
         self.build = {"name": "demo", "version": "0123456789", "ref": "main", "commit": COMMIT, "duckdb": "v2.0.1",
                       "platforms": ["linux_amd64"]}
-        publish.write(self.path("builds", "demo", "linux_amd64.duckdb_extension"), extension())
+        publish.write(self.path("builds", "demo", "ref", "linux_amd64.duckdb_extension"), extension())
 
-    def sign(self, build):
-        publish.write(self.path("builds", "demo", "build.json"), json.dumps(build).encode())
-        publish.cmd_sign(types.SimpleNamespace(builds=self.path("builds"), channel="nightly", key=self.path("key"),
+    def sign(self, build, channel="nightly"):
+        publish.write(self.path("builds", "demo", "ref", "build.json"), json.dumps(build).encode())
+        publish.cmd_sign(types.SimpleNamespace(builds=self.path("builds"), channel=channel, key=self.path("key"),
                                                out=self.path("site")))
 
     def verify(self, key="key.pub"):
@@ -176,6 +190,14 @@ class SignAndVerify(unittest.TestCase):
         self.verify()
         for place in ("v2.0.1/linux_amd64", "demo/0123456789/v2.0.1/linux_amd64"):
             self.assertTrue(os.path.isfile(self.path("site", "nightly", place, "demo.duckdb_extension.gz")))
+
+    def test_a_candidate_is_no_current_build_in_stable(self):
+        rc = {**self.build, "version": "v0.1.0-rc1", "ref": "v0.1.0-rc1"}
+        publish.write(self.path("builds", "demo", "ref", "linux_amd64.duckdb_extension"), extension("v0.1.0-rc1"))
+        for channel, current in (("stable", False), ("nightly", True)):
+            self.sign(rc, channel)
+            self.assertEqual(os.path.isdir(self.path("site", channel, "v2.0.1")), current)
+            self.assertTrue(os.path.isdir(self.path("site", channel, "demo", "v0.1.0-rc1")))
 
     def test_another_key_does_not_verify(self):
         self.sign(self.build)
