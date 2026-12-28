@@ -1,0 +1,12 @@
+{
+  "name": "hugr-lab",
+  "description": "Skills for agents that work on the DuckDB extensions of hugr-lab",
+  "owner": { "name": "hugr-lab" },
+  "plugins": [
+    {
+      "name": "extension-docs",
+      "source": "./plugins/extension-docs",
+      "description": "Which documentation of a hugr-lab DuckDB extension to update, and when"
+    }
+  ]
+}

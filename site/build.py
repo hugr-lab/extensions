@@ -10,8 +10,12 @@ import json
 import os
 import re
 import shutil
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import story  # noqa: E402
+
 SITE = "https://hugr-lab.com/extensions/"
 OS_NAMES = [("linux", "Linux"), ("osx", "macOS"), ("windows", "Windows")]
 ARCH = {"amd64": "x64", "arm64": "arm64", "amd64_mingw": "x64 MinGW", "amd64_musl": "x64 musl",
@@ -91,23 +95,24 @@ def code(text, ident=""):
             '<button class="copy" type="button">Copy</button></div>')
 
 
-def story(name, root):
-    """What pages/<name>.html tells about an extension: our own HTML, with <sql> for code and asset: for a picture."""
-    path = os.path.join(HERE, "pages", name + ".html")
-    if not os.path.isfile(path):
-        return ""
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    text = re.sub(r"<sql>(.*?)</sql>", lambda m: code(html.unescape(m[1])), text, flags=re.S)
-    return re.sub(r'"asset:([^"]+)"', lambda m: f'"{asset(m[1], root)}"', text)
+def told(cat, ext):
+    """What the page of an extension tells, from the folders collect.py wrote: HTML, and {address: file} of its pictures."""
+    folder = os.path.join(cat["pages"], ext["name"])
+    parts = {}
+    for kind, name in (("release", "page.md"), ("nightly", "nightly.md")):
+        if os.path.isfile(os.path.join(folder, kind, name)):
+            parts[kind] = story.Story(os.path.join(folder, kind), name, code, f"../assets/pages/{ext['name']}/")
+    if "release" not in parts:
+        return "", {}
+    current = release(ext)
+    text = story.together(parts["release"], parts.get("nightly") if current else None, current and current["version"])
+    return text, {f"assets/pages/{ext['name']}/{name}": path for p in parts.values() for name, path in p.images.items()}
 
 
-def card(name):
-    """The picture a shared link shows: assets/<name>-card.png, or that of hugr-lab.com."""
-    own = f"{name}-card.png"
-    if name and os.path.isfile(os.path.join(HERE, "assets", own)):
-        return asset(own, SITE)
-    return "https://hugr-lab.com/assets/img/social-card.png"
+def card(cat, name):
+    """The picture a shared link shows, as {address: file}; empty for that of hugr-lab.com."""
+    path = name and story.card(os.path.join(cat["pages"], name, "release"))
+    return {f"assets/pages/{name}/{story.picture_name(path)}": path} if path else {}
 
 
 def pick(ident, label, value, options):
@@ -150,6 +155,7 @@ repository, once on each machine</summary>
 
 def page(cat, title, description, body, path):
     root = "../" if path else ""
+    picture = next((SITE + address for address in card(cat, path.strip("/"))), "https://hugr-lab.com/assets/img/social-card.png")
     robots = '<meta name="robots" content="noindex">\n' if cat.get("sample") else ""
     data = {"hosts": cat["hosts"], "names": cat["names"], "extensions": {
         e["name"]: {"requires": e["requires"], "released": bool(release(e)),
@@ -170,7 +176,7 @@ def page(cat, title, description, body, path):
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(description)}">
 <meta property="og:url" content="{SITE}{path}">
-<meta property="og:image" content="{card(path.strip('/'))}">
+<meta property="og:image" content="{picture}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}assets/favicon.svg">
 <link rel="stylesheet" href="/assets/site.css">
@@ -302,7 +308,7 @@ def detail(cat, ext):
 <h1>{name}{'' if ext['stable'] or ext['community'] else ' ' + SOON}</h1><p class="lead">{esc(ext['description'])}</p>
 {install}
 </div></section>
-{story(ext["name"], "../")}
+{told(cat, ext)[0]}
 <section class="in split"><div>
 {note}{example}
 {table}
@@ -331,7 +337,32 @@ def load(folder):
     for part in ("header", "footer"):
         with open(os.path.join(folder, part + ".html"), encoding="utf-8") as f:
             cat[part] = f.read().strip()
+    cat["pages"] = os.path.join(folder, "pages")
     return cat
+
+
+def write(cat, out):
+    """Writes the site and returns the number of its pages."""
+    shutil.copytree(os.path.join(HERE, "assets"), os.path.join(out, "assets"), dirs_exist_ok=True)
+    pages = {"index.html": index(cat)}
+    for ext in cat["extensions"]:
+        pages[os.path.join(ext["name"], "index.html")] = detail(cat, ext)
+    pages["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                            + "".join(f"<url><loc>{SITE}{path[:-len('index.html')]}</loc></url>\n" for path in pages)
+                            + "</urlset>\n")
+    for ext in cat["extensions"]:
+        for address, path in {**told(cat, ext)[1], **card(cat, ext["name"])}.items():
+            os.makedirs(os.path.dirname(os.path.join(out, address)), exist_ok=True)
+            shutil.copyfile(path, os.path.join(out, address))
+    for path, text in pages.items():
+        path = os.path.join(out, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    with open(os.path.join(out, "build.txt"), "w", encoding="ascii") as f:
+        f.write(fingerprint(out) + "\n")  # tells whether the site on the server is this one
+    return len(pages) - 1
 
 
 def main():
@@ -343,22 +374,7 @@ def main():
     args = parser.parse_args()
     cat = load(args.data)
     cat["preview"] = args.preview
-    shutil.copytree(os.path.join(HERE, "assets"), os.path.join(args.out, "assets"), dirs_exist_ok=True)
-    pages = {"index.html": index(cat)}
-    for ext in cat["extensions"]:
-        pages[os.path.join(ext["name"], "index.html")] = detail(cat, ext)
-    pages["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n'
-                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-                            + "".join(f"<url><loc>{SITE}{path[:-len('index.html')]}</loc></url>\n" for path in pages)
-                            + "</urlset>\n")
-    for path, text in pages.items():
-        path = os.path.join(args.out, path)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-    with open(os.path.join(args.out, "build.txt"), "w", encoding="ascii") as f:
-        f.write(fingerprint(args.out) + "\n")  # tells whether the site on the server is this one
-    print(f"{len(pages) - 1} pages in {args.out}")
+    print(f"{write(cat, args.out)} pages in {args.out}")
 
 
 if __name__ == "__main__":

@@ -2,44 +2,24 @@
  {
   "name": "tresor",
   "repo": "hugr-lab/tresor",
-  "license": "MIT",
-  "description": "Your company login, your role's secrets: S3, Postgres, APIs and more from a secrets service.",
-  "example": "",
-  "requires": [],
-  "note": "",
-  "docs": "https://hugr-lab.com/docs/tresor/"
+  "requires": []
  },
  {
   "name": "tsql",
   "repo": "hugr-lab/duckdb-tsql",
-  "license": "BUSL-1.1",
-  "description": "Query and write your data lake from SQL Server, with DuckDB as a linked server. And write T-SQL in DuckDB.",
-  "example": "TSQL 'SELECT TOP 2 ISNULL(NULL, i) AS v FROM range(5) t(i) ORDER BY v DESC';",
-  "requires": [],
-  "note": "",
-  "docs": "https://hugr-lab.github.io/duckdb-tsql/"
+  "requires": []
  },
  {
   "name": "mssql",
   "repo": "hugr-lab/mssql-extension",
-  "license": "MIT",
-  "description": "Query and load SQL Server, Azure SQL and Microsoft Fabric from DuckDB, with no ODBC or JDBC driver.",
-  "example": "",
-  "requires": [],
-  "note": "",
-  "docs": "https://hugr-lab.com/docs/mssql-extension/"
+  "requires": []
  },
  {
   "name": "mssql_ducklake",
   "repo": "hugr-lab/mssql-ducklake",
-  "license": "MIT",
-  "description": "DuckLake with its catalog in Microsoft SQL Server or Azure SQL.",
-  "example": "",
   "requires": [
    "mssql"
-  ],
-  "note": "Replaces the stock ducklake extension: the two cannot be loaded together.",
-  "docs": "https://hugr-lab.com/docs/mssql-ducklake/"
+  ]
  },
  {
   "name": "cpt",
@@ -64,24 +44,14 @@
  {
   "name": "acl",
   "repo": "hugr-lab/duckdb-acl",
-  "license": "MIT and BUSL-1.1",
-  "description": "Role and token scoped access control for DuckDB: row filters, column masks and virtual objects.",
-  "example": "",
-  "requires": [],
-  "note": "acl is MIT. The T-SQL dialect and TDS server built into it are BUSL-1.1.",
-  "docs": ""
+  "requires": []
  },
  {
   "name": "acl_otel",
   "repo": "hugr-lab/acl-otel",
-  "license": "BUSL-1.1",
-  "description": "OpenTelemetry logs, metrics and traces for the audit events of acl.",
-  "example": "",
   "requires": [
    "acl"
-  ],
-  "note": "",
-  "docs": ""
+  ]
  },
  {
   "name": "xmla",
