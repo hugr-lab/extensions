@@ -51,20 +51,28 @@ def code(text, ident=""):
             '<button class="copy" type="button">Copy</button></div>')
 
 
+def pick(ident, label, value, options):
+    """A word of the sentence: large text with the native select laid over it, so its menu keeps a normal size."""
+    return (f'<span class="pick"><span aria-hidden="true">{esc(value)}</span>'
+            f'<select id="{ident}" aria-label="{label}">{options}</select></span>')
+
+
 def builder(cat, ext, channel, choose):
     """The sentence whose words are the controls, and the SQL it stands for."""
     if choose:
         options = "".join(f'<option{" selected" if e is ext else ""}>{esc(e["name"])}</option>'
                           for e in cat["extensions"])
-        what = f'<select id="b-ext" aria-label="Extension">{options}</select>'
+        what = pick("b-ext", "Extension", ext["name"], options)
     else:
         what = f'<b>{esc(ext["name"])}</b>'
     sources = "".join(f'<option value="{c}"{" selected" if c == channel else ""}>{esc(cat["names"].get(c, c))}</option>'
                       for c in ("stable", "nightly", "community"))
     versions = "".join(f'<option value="{esc(v["version"])}">{esc(v["version"])}</option>' for v in ext[channel])
+    source = pick("b-ch", "Repository", cat["names"][channel], sources)
+    version = pick("b-ver", "Version", "the latest version", f'<option value="">the latest version</option>{versions}')
     return f"""<form class="say" id="builder" data-ext="{esc(ext['name'])}">
-<span>Install {what}</span> <span>from <select id="b-ch" aria-label="Repository">{sources}</select></span>
-<span>at <select id="b-ver" aria-label="Version"><option value="">the latest version</option>{versions}</select></span>
+<span>Install {what}</span> <span>from {source}</span>
+<span>at {version}</span>
 </form>
 <p class="say-note" id="b-note" role="status"></p>
 {code(commands(cat, ext, channel), "b-sql")}

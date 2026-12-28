@@ -38,6 +38,9 @@ CREATE EXTENSION REPOSITORY ${cat.names[channel]}
       $('b-repo').textContent = cat.names[source.value];
       $('b-setup').textContent = setup(source.value);
     }
+    for (const select of form.querySelectorAll('select')) {
+      select.previousElementSibling.textContent = select.selectedOptions[0].text;
+    }
     $('b-sql').textContent = sql(name, source.value, $('b-ver').value);
   };
 
