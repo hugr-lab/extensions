@@ -90,6 +90,8 @@ Open: whether `GITHUB_TOKEN` may read the artifacts of our other public reposito
 
 - An entry comes from the extension's `description.yml`, in the community repository's format. Versions, dates and
   platforms come from the published files, because a `description.yml` on `main` can be older than the last release.
+- The install command is chosen by repository name: `hugr`, `hugr_nightly` or `community`. How to add ours is folded
+  under it.
 - Each entry shows our versions and the community one, which may lag behind.
 - Community downloads: `community-extensions.duckdb.org/downloads-last-week.json`.
 - Ours: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over

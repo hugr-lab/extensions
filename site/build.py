@@ -33,10 +33,12 @@ def setup(cat, channel):
             f"  WITH PREFIX 'https://{cat['hosts'][channel]}/{channel}';")
 
 
-def commands(cat, ext, channel):
+def commands(cat, ext, source):
     """The SQL that installs and loads an extension; site.js builds the same text."""
-    repo = cat["names"][channel]
-    return "\n".join(f"INSTALL {name} FROM {repo};\nLOAD {name} FROM {repo};" for name in ext["requires"] + [ext["name"]])
+    repo = cat["names"].get(source, source)
+    load = "" if source == "community" else f" FROM {repo}"
+    names = ext["requires"] + [ext["name"]]
+    return "\n".join(f"INSTALL {name} FROM {repo};\nLOAD {name}{load};" for name in names)
 
 
 def channel_of(ext, wanted):
@@ -57,23 +59,25 @@ def builder(cat, ext, channel, choose):
         what = f'<select id="b-ext" aria-label="Extension">{options}</select>'
     else:
         what = f'<b>{esc(ext["name"])}</b>'
-    channels = "".join(f'<option{" selected" if c == channel else ""}>{c}</option>' for c in ("stable", "nightly"))
+    sources = "".join(f'<option value="{c}"{" selected" if c == channel else ""}>{esc(cat["names"].get(c, c))}</option>'
+                      for c in ("stable", "nightly", "community"))
     versions = "".join(f'<option value="{esc(v["version"])}">{esc(v["version"])}</option>' for v in ext[channel])
     return f"""<form class="say" id="builder" data-ext="{esc(ext['name'])}">
-<span>Install {what}</span> <span>from <select id="b-ch" aria-label="Repository">{channels}</select></span>
+<span>Install {what}</span> <span>from <select id="b-ch" aria-label="Repository">{sources}</select></span>
 <span>at <select id="b-ver" aria-label="Version"><option value="">the latest version</option>{versions}</select></span>
 </form>
 <p class="say-note" id="b-note" role="status"></p>
-<p class="step">Once on each machine, add the repository</p>
+{code(commands(cat, ext, channel), "b-sql")}
+<details class="setup" id="b-first"><summary>First time? Add the <span id="b-repo">{esc(cat["names"][channel])}</span>
+repository, once on each machine</summary>
 {code(setup(cat, channel), "b-setup")}
-<p class="step">Then install and load</p>
-{code(commands(cat, ext, channel), "b-sql")}"""
+</details>"""
 
 
 def page(cat, title, description, body, root):
     data = {"hosts": cat["hosts"], "names": cat["names"], "extensions": {
         e["name"]: {"requires": e["requires"], "stable": [v["version"] for v in e["stable"]],
-                    "nightly": [v["version"] for v in e["nightly"]]} for e in cat["extensions"]}}
+                    "nightly": [v["version"] for v in e["nightly"]], "community": bool(e["community"])} for e in cat["extensions"]}}
     embedded = json.dumps(data).replace("<", "\\u003c")
     sample = ('<p class="sample">Design preview. Nothing is published yet: the repositories do not answer, and our '
               "download figures are made up.</p>") if cat.get("sample") else ""
@@ -126,34 +130,35 @@ def index(cat, channel):
                         for key, label in OS_NAMES if archs(ext, key))
         community = number(ext["community"]["downloads"]) if ext["community"] else '<span class="none">Not there</span>'
         rows.append(f"""<tr><th scope="row"><a href="{name}/index.html">{name}</a><p>{esc(ext['description'])}</p></th>
-<td data-l="Stable">{stable}</td><td data-l="Nightly">{night}</td>
+<td data-l="hugr">{stable}</td><td data-l="hugr_nightly">{night}</td>
 <td data-l="Runs on"><ul class="plats">{plats}</ul></td>
-<td class="n" data-l="Downloads here last week">{number(ext['downloads'])}</td><td class="n" data-l="In community last week">{community}</td></tr>""")
+<td class="n" data-l="Downloads from hugr last week">{number(ext['downloads'])}</td><td class="n" data-l="From community last week">{community}</td></tr>""")
     host = cat["hosts"]["stable"]
     by_host = f"CREATE EXTENSION REPOSITORY {host};\nINSTALL {first['name']} FROM {host};"
     body = f"""<section class="hero"><div class="in">{RINGS}
 <h1>DuckDB extensions, signed by hugr-lab</h1>
 {builder(cat, first, channel_of(first, channel), True)}
-<p class="fine">Needs DuckDB 2.0 or later. Keep the <code>FROM</code> in <code>LOAD</code>: without it DuckDB looks
-only among its own and the community extensions.</p>
+<p class="fine">The hugr repositories need DuckDB 2.0 or later. Keep their name in <code>LOAD</code>: without it DuckDB
+looks only among its own and the community extensions.</p>
 </div></section>
 <section class="in list" id="extensions">
 <h2>All extensions</h2>
-<table><thead><tr><th scope="col">Extension</th><th scope="col">Stable</th><th scope="col">Nightly</th>
-<th scope="col">Runs on</th><th scope="col" class="n">Downloads here<small>last week</small></th>
-<th scope="col" class="n">In community<small>last week</small></th></tr></thead>
+<table><thead><tr><th scope="col">Extension</th><th scope="col">hugr</th><th scope="col">hugr_nightly</th>
+<th scope="col">Runs on</th><th scope="col" class="n">Downloads<small>hugr, last week</small></th>
+<th scope="col" class="n">Downloads<small>community, last week</small></th></tr></thead>
 <tbody>
 {chr(10).join(rows)}
 </tbody></table>
-<p class="foot">Downloads from here include updates. Community figures are
+<p class="foot">Downloads from hugr count both of our repositories and include updates. Community figures are
 <a href="https://community-extensions.duckdb.org/downloads-last-week.json">DuckDB's own</a>.</p>
 </section>
 <section class="two"><div class="in">
-<div><h2>Stable or nightly</h2>
-<p><b>Stable</b> carries releases. A published version never changes and is never removed, so
+<div><h2>Which repository</h2>
+<p><b>hugr</b> carries releases. A published version never changes and is never removed, so
 <code>VERSION</code> keeps working.</p>
-<p><b>Nightly</b> carries the main branch of each extension, built for the latest DuckDB release. The last 30 builds
+<p><b>hugr_nightly</b> carries the main branch of each extension, built for the latest DuckDB release. The last 30 builds
 stay available. Use it to try a fix before its release.</p>
+<p><b>community</b> is DuckDB's own repository. It needs no setup, and may get a release later than hugr.</p>
 <p>To move to the newest build of everything you have installed, run <code>UPDATE EXTENSIONS;</code></p></div>
 <div id="keys"><h2>What DuckDB trusts</h2>
 <p><code>CREATE EXTENSION REPOSITORY</code> stores our public keys on your machine. From then on DuckDB refuses any file
@@ -172,15 +177,14 @@ def detail(cat, ext, channel):
     name = esc(ext["name"])
     rows = "".join(
         f'<tr><th scope="row"><code>{esc(v["version"])}</code></th><td>{label}</td><td>{esc(v["date"])}</td></tr>'
-        for key, label in (("stable", "Stable"), ("nightly", "Nightly")) for v in ext[key])
+        for key, label in cat["names"].items() for v in ext[key])
     plats = "".join(f"<div><dt>{label}</dt><dd>{esc(', '.join(archs(ext, key)) or 'Not built')}</dd></div>"
                     for key, label in OS_NAMES)
     com = ext["community"]
     if com:
         version = f" at version {esc(com['version'])}" if com["version"] else ""
-        from_community = f"INSTALL {ext['name']} FROM community;\nLOAD {ext['name']};"
         community = (f'<p>Also in DuckDB\'s community repository{version}, downloaded {number(com["downloads"])} times last '
-                     f'week.</p>{code(from_community)}')
+                     f'week.</p>')
     else:
         community = "<p>Not in DuckDB's community repository yet.</p>"
     example = f'<h2>Try it</h2>{code(ext["example"])}' if ext["example"] else ""
@@ -198,7 +202,7 @@ def detail(cat, ext, channel):
 </div><aside>
 <p class="links">{docs}<a href="https://github.com/{esc(ext['repo'])}">Source on GitHub</a></p>
 <dl>{plats}<div><dt>License</dt><dd>{esc(ext['license'])}</dd></div>
-<div><dt>Downloads last week</dt><dd>{number(ext['downloads'])} from here, updates included</dd></div></dl>
+<div><dt>Downloads last week</dt><dd>{number(ext['downloads'])} from hugr, updates included</dd></div></dl>
 <h2>From community</h2>{community}
 </aside></section>"""
     return page(cat, f"{ext['name']}, a DuckDB extension by hugr-lab", ext["description"], body, "../")

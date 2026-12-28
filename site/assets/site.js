@@ -7,30 +7,38 @@
 CREATE EXTENSION REPOSITORY ${cat.names[channel]}
   WITH PREFIX 'https://${cat.hosts[channel]}/${channel}';`;
 
-  const sql = (name, channel, version) => {
-    const repo = cat.names[channel];
+  const sql = (name, source, version) => {
+    const repo = cat.names[source] ?? source;
+    const load = source === 'community' ? '' : ` FROM ${repo}`;
     const pin = version ? ` VERSION '${version}'` : '';
     return [...cat.extensions[name].requires, name]
-      .map(n => `INSTALL ${n} FROM ${repo}${n === name ? pin : ''};\nLOAD ${n} FROM ${repo};`).join('\n');
+      .map(n => `INSTALL ${n} FROM ${repo}${n === name ? pin : ''};\nLOAD ${n}${load};`).join('\n');
   };
 
   const update = changed => {
     const name = $('b-ext') ? $('b-ext').value : form.dataset.ext;
     const ext = cat.extensions[name];
-    const channel = $('b-ch');
-    for (const o of channel.options) o.disabled = !ext[o.value].length;
+    const source = $('b-ch');
+    const has = { stable: ext.stable.length > 0, nightly: ext.nightly.length > 0, community: ext.community };
+    for (const o of source.options) o.disabled = !has[o.value];
     let note = '';
-    if (!ext[channel.value].length) {
-      channel.value = channel.value === 'stable' ? 'nightly' : 'stable';
-      note = `${name} has no ${channel.value === 'stable' ? 'nightly build' : 'release'} yet, so this is the ${channel.value} one.`;
+    if (!has[source.value]) {
+      const missing = source.selectedOptions[0].text;
+      source.value = has.stable ? 'stable' : 'nightly';
+      note = `${name} is not in ${missing} yet, so this is ${source.selectedOptions[0].text}.`;
     }
+    const own = source.value !== 'community';
     if (changed !== 'b-ver') {
-      $('b-ver').replaceChildren(new Option('the latest version', ''), ...ext[channel.value].map(v => new Option(v, v)));
+      $('b-ver').replaceChildren(new Option('the latest version', ''), ...(own ? ext[source.value] : []).map(v => new Option(v, v)));
     }
     if (ext.requires.length) note += `${note ? ' ' : ''}${name} needs ${ext.requires.join(' and ')}, so that is loaded first.`;
     $('b-note').textContent = note;
-    $('b-setup').textContent = setup(channel.value);
-    $('b-sql').textContent = sql(name, channel.value, $('b-ver').value);
+    $('b-first').hidden = !own;
+    if (own) {
+      $('b-repo').textContent = cat.names[source.value];
+      $('b-setup').textContent = setup(source.value);
+    }
+    $('b-sql').textContent = sql(name, source.value, $('b-ver').value);
   };
 
   if (form) {
