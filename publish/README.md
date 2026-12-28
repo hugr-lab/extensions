@@ -11,6 +11,9 @@ python3 publish/publish.py verify --channel nightly --folder site --key public.p
 publish/install_check.sh duckdb "$PWD/site/nightly" tsql <version>
 ```
 
+A release made for an earlier DuckDB, listed under `rebuild` in `sources.json` with its commit, is built again by
+`gh workflow run rebuild.yml -f name=mssql -f tag=v0.3.0`. The next publication of stable picks it up.
+
 `upload.py resign`, run by the workflow `Sign again`, replaces a leaked key.
 
 It needs `gh`, signed in, and `openssl`. `test_publish.py` and `test_upload.py` run without network. The workflow
