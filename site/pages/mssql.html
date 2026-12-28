@@ -1,0 +1,52 @@
+<section class="in story">
+<h2>SQL Server tables are tables in DuckDB</h2>
+<p>Attach a database, then read its tables, join them with your files and write the results back. The extension speaks
+SQL Server's own protocol, so there is no ODBC or JDBC driver to install.</p>
+<div class="steps">
+<div><h3>Join SQL Server with Parquet</h3>
+<sql>SELECT c.region, sum(s.amount) AS total
+FROM read_parquet('sales/*.parquet') s
+JOIN ms.dbo.customers c ON c.id = s.customer_id
+GROUP BY ALL;</sql></div>
+<div><h3>Load files into SQL Server</h3>
+<sql>COPY (FROM 'sales/*.parquet')
+TO 'ms.dbo.sales' (FORMAT bcp);</sql></div>
+</div>
+<h2>What you get</h2>
+<ul class="gains">
+<li><b>SQL Server does its share.</b> A query over its tables, with joins and aggregates, runs there as one T-SQL
+statement, and only the result comes back. <code>EXPLAIN</code> shows the T-SQL.</li>
+<li><b>Fast loads.</b> <code>COPY</code>, <code>CREATE TABLE AS</code> and large inserts use SQL Server's bulk load
+protocol.</li>
+<li><b>Writes, not only reads.</b> <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code> and <code>MERGE</code>, in
+transactions.</li>
+<li><b>The logins you have.</b> SQL logins, Entra ID for Azure SQL and Fabric, Kerberos and Windows logins.</li>
+</ul>
+<h2>Connect</h2>
+<div class="steps">
+<div><h3>SQL Server</h3>
+<sql>CREATE SECRET sales_db (TYPE mssql,
+  host 'sql.example.com', port 1433,
+  database 'sales', user 'reader', password '...');
+ATTACH '' AS ms (TYPE mssql, SECRET sales_db);
+
+FROM ms.dbo.customers LIMIT 10;</sql></div>
+<div><h3>Azure SQL, with your Azure CLI login</h3>
+<sql>INSTALL azure; LOAD azure;
+CREATE SECRET az (TYPE azure,
+  PROVIDER credential_chain, CHAIN 'cli');
+ATTACH 'Server=example.database.windows.net;Database=sales'
+  AS ms (TYPE mssql, AZURE_SECRET 'az');</sql></div>
+</div>
+<h2>Good to know</h2>
+<ul class="facts">
+<li>It works with SQL Server 2019 and later, Azure SQL and Microsoft Fabric. What Fabric Warehouse and Azure Synapse cannot
+do is refused with a clear error.</li>
+<li>The server's certificate is checked. For a self-signed one, as in the Docker image, add
+<code>trust_server_certificate true</code> to the secret.</li>
+<li>Text compared on SQL Server follows the column's collation: there <code>'abc'</code> often finds <code>'ABC'</code> too.
+This also decides which rows <code>UPDATE</code> and <code>DELETE</code> change.</li>
+<li>Give a table a primary key or a unique index if you update or delete its rows. Without one, some of these statements
+are refused.</li>
+</ul>
+</section>

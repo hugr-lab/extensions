@@ -1,0 +1,37 @@
+<section class="in story">
+<h2>A data lake whose catalog is in your SQL Server</h2>
+<p>DuckLake keeps the data in Parquet files and everything about it, such as tables, snapshots and statistics, in a
+database. With this extension that database can be SQL Server, which you may already run, back up and monitor.</p>
+<div class="steps">
+<div><h3>1. Attach the lake</h3>
+<sql>ATTACH 'ducklake:mssql:Server=sql.example.com;Database=lake_meta;User Id=lake;Password=...'
+  AS lake (DATA_PATH 's3://lake/data/');</sql></div>
+<div><h3>2. Use it like any DuckLake</h3>
+<sql>CREATE TABLE lake.orders AS
+  FROM 'orders/*.parquet';
+UPDATE lake.orders SET amount = 0 WHERE id = 7;
+-- as it was before the update
+SELECT sum(amount) FROM lake.orders AT (VERSION => 1);</sql></div>
+</div>
+<p>The first <code>ATTACH</code> creates the catalog in an empty database. Every later one opens it.</p>
+<h2>What you get</h2>
+<ul class="gains">
+<li><b>All of DuckLake.</b> Snapshots and time travel, schema changes, partitions, <code>UPDATE</code>, <code>DELETE</code>
+and <code>MERGE</code>, and the maintenance functions.</li>
+<li><b>One less database to run.</b> No PostgreSQL only for the catalog.</li>
+<li><b>Several writers at once.</b> Many DuckDB processes can work on the same lake.</li>
+<li><b>Fast enough for many tables.</b> In our benchmark with 500 tables it took 0.63 of the time that PostgreSQL took.
+<a href="https://hugr-lab.com/docs/mssql-ducklake/performance/">How we measured</a>.</li>
+</ul>
+<h2>Good to know</h2>
+<ul class="facts">
+<li>It is experimental.</li>
+<li>It replaces the stock <code>ducklake</code> extension, which cannot be loaded beside it. Load
+<code>mssql_ducklake</code> before the first <code>ATTACH 'ducklake:...'</code>, or DuckDB loads the stock one.</li>
+<li>It is tested with SQL Server 2025. SQL Server 2019 is the oldest that can work, because the catalog needs a UTF-8
+collation. Azure SQL is expected to work but is not tested yet.</li>
+<li>Fabric Warehouse and Azure Synapse dedicated pools cannot hold the catalog.</li>
+<li>The login needs to create and change tables in its schema:
+<a href="https://hugr-lab.com/docs/mssql-ducklake/catalog/requirements/">what the server and the login need</a>.</li>
+</ul>
+</section>
