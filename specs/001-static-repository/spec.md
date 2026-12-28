@@ -111,18 +111,19 @@ by the rehearsal workflow on 2026-12-28.
 
 ## The site
 
-- An entry comes from the extension's `description.yml`, in the community repository's format. Versions, dates and
-  platforms come from the published files, because a `description.yml` on `main` can be older than the last release.
+- The texts are in `site/extensions.json`. Versions, dates and platforms come from the `index.json` of each repository,
+  so the site shows only what can be installed. A release candidate is offered by its version, and never as the latest.
 - The install command is chosen by repository name: `hugr`, `hugr_nightly` or `community`. How to add ours is folded
   under it.
 - An extension that is not released or not announced is listed and marked "Soon"; its nightly can be installed (owner,
   2026-12-28).
 - The site is served by IONOS at `https://hugr-lab.com/extensions/`, not from R2 (owner, 2026-12-28). This repository
-  uploads it over SFTP into its own folder, as the product documentation is. hugr-lab.com's own upload has to exclude
-  that folder first. In a browser the root of `extensions.hugr-lab.com` redirects there.
+  uploads it over SFTP into its own folder, which hugr-lab.com's own upload leaves alone. The header and footer are
+  fetched from hugr-lab.com at every build; without Impressum and Datenschutz in them nothing is uploaded. Planned: the
+  root of `extensions.hugr-lab.com` redirects there.
 - Each entry shows our versions and the community one, which may lag behind.
 - Community downloads: `community-extensions.duckdb.org/downloads-last-week.json`.
-- Ours: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
+- Ours are not counted yet. Planned: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
   https `UPDATE EXTENSIONS` downloads everything again, so the figure is called "downloads, updates included".
 
 ## Extensions

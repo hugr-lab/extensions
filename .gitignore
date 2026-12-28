@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 /dist/
+/data/
 # never a private key
 *.pem
 *.key
