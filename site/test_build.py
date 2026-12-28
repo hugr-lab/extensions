@@ -142,6 +142,16 @@ class Pages(unittest.TestCase):
         for page in (build.index(catalog), build.detail(catalog, catalog["extensions"][0])):
             self.assertNotIn("<img src=x", page)
 
+    def test_a_longer_text_where_there_is_one(self):
+        page = build.detail(CATALOG, extension(CATALOG, "tsql"))
+        self.assertIn("Connect it to SQL Server", page)
+        self.assertIn("tsql-card.png?v=", page)
+        self.assertNotIn("<sql>", page)
+        self.assertNotIn("asset:", page)
+        other = build.detail(CATALOG, extension(CATALOG, "tresor"))
+        self.assertNotIn('class="in story"', other)
+        self.assertIn("social-card.png", other)
+
     def test_the_sample_says_so(self):
         self.assertIn("Sample data", build.index(CATALOG))
         self.assertNotIn("Sample data", build.index({**CATALOG, "sample": False}))
