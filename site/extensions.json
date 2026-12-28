@@ -45,7 +45,7 @@
   "name": "cpt",
   "repo": "hugr-lab/duck-changepoint",
   "license": "MIT",
-  "description": "Change point detection in SQL, offline (PELT, FPOP, binary segmentation, CROPS) and online.",
+  "description": "Change point detection in SQL, offline (PELT, binary segmentation, CROPS) and online.",
   "example": "-- 1-based segment ends per sensor\nSELECT sensor_id, cpt_pelt(list(value ORDER BY ts), 'l2') AS segment_ends\nFROM readings\nGROUP BY sensor_id;",
   "requires": [],
   "note": "",
