@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of upload.py against a bucket in memory: python3 publish/test_upload.py"""
+import argparse
 import gzip
 import json
 import os
@@ -7,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import publish  # noqa: E402
@@ -231,6 +234,44 @@ class SignAgain(unittest.TestCase):
         with self.assertRaises(publish.Refused):
             self.resign("new")
         self.assertEqual(self.bucket.files, self.before)
+
+
+class Live(unittest.TestCase):
+    def live(self, *answers):
+        """What the public address answers, one after the other: a status code or a file."""
+        clock, answers = [0], list(answers)
+
+        def answer(address, place):
+            now = answers.pop(0) if len(answers) > 1 else answers[0]
+            if isinstance(now, int):
+                raise urllib.error.HTTPError(f"{address}/{place}", now, "", {}, None)
+            return now
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(os.path.join(folder, "stable"))
+            with open(os.path.join(folder, "stable", "a.gz"), "wb") as f:
+                f.write(gzip.compress(b"new"))
+            with mock.patch.object(upload, "answer", answer), \
+                    mock.patch.object(upload.time, "sleep", sleep), \
+                    mock.patch.object(upload.time, "monotonic", lambda: clock[0]):
+                upload.cmd_live(argparse.Namespace(channel="stable", url=None, folder=folder))
+        return clock[0]
+
+    def test_a_remembered_404_is_waited_out(self):
+        self.assertEqual(self.live(404, 404, gzip.compress(b"new")), 30)
+
+    def test_a_file_that_stays_away_fails(self):
+        with self.assertRaisesRegex(publish.Refused, "stable/a.gz: HTTP 404"):
+            self.live(404)
+
+    def test_other_errors_and_other_content_fail_at_once(self):
+        with self.assertRaisesRegex(publish.Refused, "HTTP 403"):
+            self.live(403, gzip.compress(b"new"))
+        with self.assertRaisesRegex(publish.Refused, "another content"):
+            self.live(gzip.compress(b"old"), gzip.compress(b"new"))
 
 
 if __name__ == "__main__":
