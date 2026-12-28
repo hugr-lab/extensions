@@ -23,7 +23,7 @@
   "name": "mssql",
   "repo": "hugr-lab/mssql-extension",
   "license": "MIT",
-  "description": "Connect DuckDB to Microsoft SQL Server, Azure SQL and Fabric over native TDS, with no ODBC or JDBC driver.",
+  "description": "Query and load SQL Server, Azure SQL and Microsoft Fabric from DuckDB, with no ODBC or JDBC driver.",
   "example": "ATTACH 'Server=localhost,1433;Database=master;User Id=sa;Password=...' AS ms (TYPE mssql);\nSELECT * FROM ms.dbo.orders LIMIT 5;",
   "requires": [],
   "note": "",
