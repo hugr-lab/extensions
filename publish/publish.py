@@ -123,18 +123,18 @@ def numbers(tag):
 
 
 def refs(source, channel, api=gh):
-    """What to publish: main, or the highest release and the newest release candidate of a later version."""
+    """What to publish, {ref: whether it has to work}: main, or every release and the candidates of later versions.
+    Only the highest release and the newest candidate have to: an earlier one may stay without a build for good."""
     if channel == "nightly":
-        return ["main"]
-    listed = [r for r in json.loads(api(f"repos/{source['repo']}/releases?per_page=30"))
+        return {"main": True}
+    listed = [r for r in json.loads(api(f"repos/{source['repo']}/releases?per_page=100"))
               if not r["draft"] and TAG.fullmatch(r["tag_name"])
               and numbers(r["tag_name"]) >= numbers(source.get("first", "v0.0.0"))]
-    released = max((r["tag_name"] for r in listed if "-" not in r["tag_name"] and not r["prerelease"]),
-                   key=numbers, default=None)
-    candidates = [r for r in listed if "-" in r["tag_name"]
-                  and (released is None or numbers(r["tag_name"]) > numbers(released))]
-    newest = max(candidates, key=lambda r: r["published_at"], default=None)
-    return [ref for ref in (released, newest and newest["tag_name"]) if ref]
+    released = sorted((r["tag_name"] for r in listed if "-" not in r["tag_name"] and not r["prerelease"]),
+                      key=numbers, reverse=True)
+    candidates = [r["tag_name"] for r in sorted(listed, key=lambda r: r["published_at"], reverse=True)
+                  if "-" in r["tag_name"] and (not released or numbers(r["tag_name"]) > numbers(released[0]))]
+    return {ref: ref in (released[:1] + candidates[:1]) for ref in released + candidates}
 
 
 def select(source, channel, ref, api=gh):
@@ -175,18 +175,22 @@ def candidate(channel, version):
     return channel == "stable" and "-" in version
 
 
-def outdated(channel, version, run, published):
-    """An older build does not take the place of a newer one of its kind."""
-    kind = candidate(channel, version)
-    return any(run < build["run"] for build in published if candidate(channel, build["version"]) == kind)
+def leads(channel, build, others):
+    """Whether a plain INSTALL should give this build: in stable the highest release does, whenever it was made."""
+    if channel == "nightly":
+        return True
+    return not candidate(channel, build["version"]) and all(
+        numbers(build["version"]) >= numbers(other["version"]) for other in others
+        if other["duckdb"] == build["duckdb"] and not candidate(channel, other["version"]))
 
 
 def fetch(source, channel, ref, duckdb, out, published=()):
+    if channel == "stable" and any(b["version"] == ref and b["duckdb"] == duckdb for b in published):
+        return None
     run = select(source, channel, ref)
-    if outdated(channel, ref, run["id"], published):
-        return None
-    if any(build["run"] == run["id"] and build["duckdb"] == duckdb for build in published):
-        return None
+    if channel == "nightly" and any(run["id"] < build["run"] or run["id"] == build["run"] and build["duckdb"] == duckdb
+                                    for build in published):
+        return None  # already there, or older than what is
     name, repo, folder = source["name"], source["repo"], os.path.join(out, source["name"], ref)
     listed = json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100"))["artifacts"]
     wanted = native(listed, name, duckdb)
@@ -207,7 +211,6 @@ def fetch(source, channel, ref, duckdb, out, published=()):
     belongs(version, ref, run["head_sha"])
     build = {"name": name, "version": version, "ref": ref, "commit": run["head_sha"], "run": run["id"],
              "date": run["created_at"][:10], "duckdb": duckdb, "platforms": sorted(wanted)}
-    write(os.path.join(folder, "build.json"), json.dumps(build, indent=1).encode())
     return build
 
 
@@ -222,10 +225,18 @@ def read(path):
         return f.read()
 
 
-def places(build, platform, channel):
-    """Where DuckDB looks for a version and, unless it is a release candidate, for the current one."""
+def places(build, platform):
+    """Where DuckDB looks for a version and, if this build is the current one, for a plain INSTALL."""
     tail = f"{build['duckdb']}/{platform}/{build['name']}{SUFFIX}.gz"
-    return [f"{build['name']}/{build['version']}/{tail}"] + ([] if candidate(channel, build["version"]) else [tail])
+    return [f"{build['name']}/{build['version']}/{tail}"] + ([tail] if build["current"] else [])
+
+
+def located(data, place, channel):
+    """Whether the footer names the path; which of the releases is the current one, a file cannot tell."""
+    found, file = footer(data), place.rsplit("/", 1)[-1]
+    build = {"name": file.removesuffix(SUFFIX + ".gz"), "version": found["version"], "duckdb": found["duckdb"],
+             "current": not candidate(channel, found["version"])}
+    return place in places(build, found["platform"])
 
 
 def built(folder):
@@ -248,21 +259,28 @@ def cmd_fetch(args):
     published = json.loads(read(args.published))["extensions"] if args.published else {}
 
     def attempt(source):
-        """The lines to print and whether all went well. A refused candidate does not hold back the release."""
-        name, lines, good = source["name"], [], True
+        """The lines to print and whether all went well. A refused build does not hold back the others."""
+        name, lines, good, found = source["name"], [], True, []
+        there = published.get(name, [])
         try:
             wanted = refs(source, args.channel)
         except subprocess.CalledProcessError as e:
             return [f"{name}: gh failed, {e.stderr.decode(errors='replace').strip()}"], False
-        for ref in wanted:
+        for ref, needed in wanted.items():
+            if not needed and any(build["version"] == ref for build in there):
+                continue  # published before, perhaps for another DuckDB
             try:
-                build = fetch(source, args.channel, ref, config["duckdb"], args.out, published.get(name, ()))
+                build = fetch(source, args.channel, ref, config["duckdb"], args.out, there)
                 result = f"{build['version']}, {', '.join(build['platforms'])}" if build else "nothing new"
+                found += [(ref, build)] if build else []
             except (Refused, zipfile.BadZipFile) as e:
-                result, good = f"refused, {e}", False
+                result, good = f"{'refused' if needed else 'left out'}, {e}", good and not needed
             except subprocess.CalledProcessError as e:
                 result, good = f"gh failed, {e.stderr.decode(errors='replace').strip()}", False
             lines.append(f"{name} {ref}: {result}")
+        for ref, build in found:
+            build["current"] = leads(args.channel, build, there + [other for _, other in found])
+            write(os.path.join(args.out, name, ref, "build.json"), json.dumps(build, indent=1).encode())
         return lines or [f"{name}: no release yet"], good
 
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
@@ -283,7 +301,7 @@ def cmd_sign(args):
             if version != build["version"] or os.path.basename(os.path.dirname(folder)) != name:
                 raise Refused(f"{name}: the build does not match its description")
             packed = gzip.compress(signed(data, args.key), 6, mtime=0)
-            for place in places(build, platform, args.channel):
+            for place in places(build, platform):
                 write(os.path.join(args.out, args.channel, place), packed)
 
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -300,10 +318,8 @@ def cmd_verify(args):
             if not file.endswith(SUFFIX + ".gz"):
                 raise Refused(f"{place}: not an extension")
             data = gzip.decompress(read(path))
-            found = footer(data)
-            build = {"name": file[:-len(SUFFIX + ".gz")], "version": found["version"], "duckdb": found["duckdb"]}
-            if place not in places(build, found["platform"], args.channel):
-                raise Refused(f"{place}: its footer says {found}")
+            if not located(data, place, args.channel):
+                raise Refused(f"{place}: its footer says {footer(data)}")
             if not verifies(data, args.key):
                 raise Refused(f"{place}: not signed with this key")
             count += 1

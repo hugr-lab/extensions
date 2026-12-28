@@ -11,6 +11,7 @@ python3 publish/publish.py verify --channel nightly --folder site --key public.p
 publish/install_check.sh duckdb "$PWD/site/nightly" tsql <version>
 ```
 
-It needs `gh`, signed in, and `openssl`. `test_publish.py` and `test_upload.py` run without
-network. The workflow
+`upload.py resign`, run by the workflow `Sign again`, replaces a leaked key.
+
+It needs `gh`, signed in, and `openssl`. `test_publish.py` and `test_upload.py` run without network. The workflow
 `Publication rehearsal` does all of the above for `tsql` with a key that is thrown away.

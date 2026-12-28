@@ -61,8 +61,8 @@ One bucket per host. `<ch>` is `stable` or `nightly`.
 
 Decided by the owner on 2026-12-28: release candidates come from our repository only, and only by their version.
 
-- A tag with a hyphen (`v0.4.0-rc1`) is a candidate. Stable publishes the newest one of a version later than the last
-  release, at its versioned path only: `INSTALL mssql FROM hugr VERSION 'v0.4.0-rc1'`. `INSTALL mssql FROM hugr` goes on
+- A tag with a hyphen (`v0.4.0-rc1`) is a candidate. Stable publishes those of versions later than the last
+  release, at their versioned paths only: `INSTALL mssql FROM hugr VERSION 'v0.4.0-rc1'`. `INSTALL mssql FROM hugr` goes on
   giving the last release, and fails if there is none.
 - DuckDB 2.0.1 does not remember that a version was asked for. Checked with signed files:
   - `UPDATE EXTENSIONS` replaces an installed candidate with the last release, which is older.
@@ -74,12 +74,15 @@ Decided by the owner on 2026-12-28: release candidates come from our repository 
 ## Publication
 
 `publish/sources.json` lists each extension: name, repository, workflow, the workflow of its releases if it is another
-one, and the first release to publish if earlier ones have no usable build. A workflow runs on a
-schedule and by hand, and looks for new finished builds.
+one, and the first release to publish if earlier ones are to be left out. A workflow runs on a schedule and by hand, and
+looks for new finished builds.
 
 1. **Select.** A run counts only if its event is `push`, its head repository is the extension's own and not a fork, its
    workflow is the listed one, and its ref is `main` (nightly) or a tag `v*` with a published GitHub release (stable).
    Drafts are skipped, and so are the releases of an extension marked `soon`, until it is announced.
+   Every release is published, also two within an hour or a fix of an earlier version. A plain `INSTALL` gives the
+   highest one, whenever it was made. A run fails if the highest release or the newest candidate has no usable build; an
+   earlier one without it is only reported.
 2. **Check**, without secrets: the footer's name, platform, DuckDB version and extension version. In stable the version
    equals the tag; in nightly it is the commit, or the tag of that commit. DuckDB does not compare
    a path's version with the footer's, so this check is the only one.
@@ -99,6 +102,10 @@ by the rehearsal workflow on 2026-12-28.
 - Not an organization secret: one repository signs, so nobody else needs to read it.
 - Each channel has a spare key, kept by the owner in an encrypted backup, whose public half is listed from the
   first day. DuckDB pins the keys at `CREATE EXTENSION REPOSITORY` and reads them again only at `CREATE OR REPLACE`.
+- If a key leaks, the spare signs all files again, and only then the list of keys changes. Until then everybody still
+  trusts the spare, so nobody meets a file they cannot verify. Cloudflare caches versioned files, so the public address is
+  checked before the list changes. The steps are in `publish/SETUP.md`. Rehearsed with DuckDB 2.0.1 and a local S3 server
+  on 2026-12-28.
 - The right to create a tag `v*` in an extension's repository is the right to publish to stable. Rulesets in the
   extensions' repositories name who may create such tags; nobody may move or delete one.
 
