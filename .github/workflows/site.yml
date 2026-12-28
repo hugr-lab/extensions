@@ -1,9 +1,17 @@
 name: Site
 
+# Builds https://hugr-lab.com/extensions/ and, while the repository variable SITE_IONOS is "true", uploads it to IONOS:
+# after a publication, once a day for the figures of the community repository, and when the site itself changes.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,3 +27,45 @@ jobs:
           persist-credentials: false
       - run: python3 site/test_build.py
       - run: node --check site/assets/site.js
+
+  upload:
+    name: Upload to hugr-lab.com
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SITE_IONOS == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # A stopped upload would leave half a site.
+    concurrency:
+      group: site-ionos
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build from what is published
+        run: |
+          python3 site/collect.py data
+          python3 site/build.py data dist
+      - id: live
+        name: Compare with the site
+        run: |
+          curl -s "https://hugr-lab.com/extensions/build.txt?$GITHUB_RUN_ID" | cmp -s - dist/build.txt && same=yes || same=no
+          echo "same=$same" | tee -a "$GITHUB_OUTPUT"
+      - name: Upload
+        if: steps.live.outputs.same == 'no'
+        env:
+          HOST: ${{ secrets.IONOS_SFTP_HOST }}
+          USER: ${{ secrets.IONOS_SFTP_USER }}
+          LFTP_PASSWORD: ${{ secrets.IONOS_SFTP_PASSWORD }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          # --delete works inside this one folder; the rest of hugr-lab.com is not ours.
+          lftp --env-password -u "$USER" -e "set sftp:auto-confirm yes; set net:max-retries 3; set cmd:fail-exit yes; \
+            mirror --reverse --delete --verbose dist/ /hugr-lab/extensions; bye" "sftp://$HOST"
+      - name: The site answers with this build
+        run: |
+          for try in 1 2 3 4 5 6; do
+            curl -s "https://hugr-lab.com/extensions/build.txt?$GITHUB_RUN_ID-$try" | cmp - dist/build.txt && exit 0
+            sleep 10
+          done
+          exit 1

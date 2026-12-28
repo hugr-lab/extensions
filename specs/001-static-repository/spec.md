@@ -45,7 +45,7 @@ One bucket per host. `<ch>` is `stable` or `nightly`.
 
 ```text
 /.well-known/duckdb-extension-repo.json          {"version": 1, "repository_url": "https://<host>/<ch>"}
-/index.html, /<name>/index.html, /index.json     the site
+/index.json                                      the catalogue
 /<ch>/.well-known/duckdb-extension-repo.json     {"version": 1, "signature_keys": [current, spare]}
 /<ch>/<duckdb>/<platform>/<name>.duckdb_extension.gz                     the current build
 /<ch>/<name>/<version>/<duckdb>/<platform>/<name>.duckdb_extension.gz    every version
@@ -87,7 +87,7 @@ looks for new finished builds.
    equals the tag; in nightly it is the commit, or the tag of that commit. DuckDB does not compare
    a path's version with the footer's, so this check is the only one.
 3. **Sign**, in the channel's environment. This job builds and runs no code of the extensions.
-4. **Upload**: versioned files, then current ones, then `index.json` and the site.
+4. **Upload**: versioned files, then current ones, then `index.json`; the site goes to IONOS.
 5. **Verify** from the live address: every signature, and on linux_amd64 `INSTALL` with and without `VERSION`, and `LOAD`.
 
 One publication per channel at a time. Running it again changes nothing.
@@ -111,13 +111,19 @@ by the rehearsal workflow on 2026-12-28.
 
 ## The site
 
-- An entry comes from the extension's `description.yml`, in the community repository's format. Versions, dates and
-  platforms come from the published files, because a `description.yml` on `main` can be older than the last release.
+- The texts are in `site/extensions.json`. Versions, dates and platforms come from the `index.json` of each repository,
+  so the site shows only what can be installed. A release candidate is offered by its version, and never as the latest.
 - The install command is chosen by repository name: `hugr`, `hugr_nightly` or `community`. How to add ours is folded
   under it.
+- An extension that is not released or not announced is listed and marked "Soon"; its nightly can be installed (owner,
+  2026-12-28).
+- The site is served by IONOS at `https://hugr-lab.com/extensions/`, not from R2 (owner, 2026-12-28). This repository
+  uploads it over SFTP into its own folder, which hugr-lab.com's own upload leaves alone. The header and footer are
+  fetched from hugr-lab.com at every build; without Impressum and Datenschutz in them nothing is uploaded. Planned: the
+  root of `extensions.hugr-lab.com` redirects there.
 - Each entry shows our versions and the community one, which may lag behind.
 - Community downloads: `community-extensions.duckdb.org/downloads-last-week.json`.
-- Ours: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
+- Ours are not counted yet. Planned: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
   https `UPDATE EXTENSIONS` downloads everything again, so the figure is called "downloads, updates included".
 
 ## Extensions

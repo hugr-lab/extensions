@@ -204,7 +204,7 @@ def resign(bucket, channel, key, keys, public):
                       "Cloudflare and run this again. The list of keys stays as it was")
     for k, content in documents(channel, keys).items():
         bucket.put(k, content, FRESH)
-    print("the list of keys is changed")
+    print("the list of keys is that of this repository")
 
 
 def answer(address, place):
