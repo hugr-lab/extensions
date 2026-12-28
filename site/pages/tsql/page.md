@@ -39,8 +39,7 @@ EXEC ('INSERT INTO lake.dbo.totals VALUES (?, ?)', @day, @total) AT DUCK;
 
 - **DuckDB does the heavy part.** SQL Server can hand it filters, joins and aggregates over the lake and take back
   the result.
-- **The lake inside the logic you have.** Stored procedures, Agent jobs, the SQL steps of Integration Services
-  packages.
+- **The lake inside the logic you have.** Stored procedures and Agent jobs can use it.
 - **Nothing to install on SQL Server.** DuckDB runs next to it, and the connection is always encrypted.
 - **Services too.** DuckDB also connects to services through extensions, such as airport and vgi with the connectors
   of [Orchard by Query.Farm](https://query.farm/products/orchard/).
@@ -77,7 +76,11 @@ SQL Server has to trust the certificate. More on this, and on what to set for te
 
 ## Good to know
 
-- Tested as a linked server with SQL Server 2019, 2022 and 2025.
+- Tested as a linked server with SQL Server 2019, 2022 and 2025: reading Iceberg, Delta, DuckLake and Parquet, and
+  writing to DuckLake and Iceberg.
+- `dbo` is the default schema of a DuckDB database. An Iceberg catalog has none: write the name of its namespace,
+  as in `DUCK.ice.sales.orders`.
+- airport and vgi were tested with small test services, not with the connectors of Orchard.
 - `INSERT` goes through `EXEC ... AT`; `UPDATE` and `DELETE` also work with
   four-part names.
 - There are no distributed transactions: a rollback in SQL Server does not undo a write made with
