@@ -1,0 +1,46 @@
+name: Publication rehearsal
+
+# Fetches, checks and signs one extension with a key made for this run, and installs it. Uploads nothing.
+on:
+  push:
+    branches: [main]
+    paths: ["publish/**", ".github/workflows/rehearsal.yml"]
+  pull_request:
+    paths: ["publish/**", ".github/workflows/rehearsal.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    name: Sign and install tsql
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DUCKDB_SHA256: b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 publish/test_publish.py
+      - name: Fetch and check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 publish/publish.py fetch --channel nightly --only tsql --out builds
+      - name: Sign with a key of this run
+        run: |
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/key.pem"
+          openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -out "$RUNNER_TEMP/public.pem"
+          python3 publish/publish.py sign --channel nightly --builds builds --key "$RUNNER_TEMP/key.pem" --out site
+          python3 publish/publish.py verify --channel nightly --folder site --key "$RUNNER_TEMP/public.pem"
+      - name: Install with DuckDB
+        run: |
+          curl -fsSL -o duckdb.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz
+          echo "$DUCKDB_SHA256  duckdb.tar.gz" | sha256sum -c
+          mkdir cli && tar -xzf duckdb.tar.gz -C cli
+          mkdir -p site/nightly/.well-known
+          jq -n --rawfile key "$RUNNER_TEMP/public.pem" '{version: 1, signature_keys: [$key]}' \
+            > site/nightly/.well-known/duckdb-extension-repo.json
+          publish/install_check.sh "$(find "$PWD/cli" -type f -name duckdb)" "$PWD/site/nightly" tsql \
+            "$(jq -r .version builds/tsql/build.json)"
