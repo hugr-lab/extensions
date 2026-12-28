@@ -85,7 +85,8 @@ repository, once on each machine</summary>
 def page(cat, title, description, body, root):
     data = {"hosts": cat["hosts"], "names": cat["names"], "extensions": {
         e["name"]: {"requires": e["requires"], "stable": [v["version"] for v in e["stable"]],
-                    "nightly": [v["version"] for v in e["nightly"]], "community": bool(e["community"])} for e in cat["extensions"]}}
+                    "nightly": [v["version"] for v in e["nightly"]], "community": bool(e["community"])}
+        for e in cat["extensions"]}}
     embedded = json.dumps(data).replace("<", "\\u003c")
     sample = ('<p class="sample">Design preview. Nothing is published yet: the repositories do not answer, and our '
               "download figures are made up.</p>") if cat.get("sample") else ""
@@ -110,7 +111,8 @@ def page(cat, title, description, body, root):
 {body}
 </main>
 <footer><div class="in"><span>Updated {esc(cat['updated'])}, built for DuckDB {esc(cat['duckdb'])}</span>
-<nav><a href="https://hugr-lab.com/impressum/">Impressum</a><a href="https://hugr-lab.com/datenschutz/">Datenschutz</a></nav>
+<nav><a href="https://hugr-lab.com/impressum/">Impressum</a>
+<a href="https://hugr-lab.com/datenschutz/">Datenschutz</a></nav>
 </div></footer>
 <script type="application/json" id="catalog">{embedded}</script>
 <script src="{root}assets/site.js"></script>
@@ -140,7 +142,8 @@ def index(cat, channel):
         rows.append(f"""<tr><th scope="row"><a href="{name}/index.html">{name}</a><p>{esc(ext['description'])}</p></th>
 <td data-l="hugr">{stable}</td><td data-l="hugr_nightly">{night}</td>
 <td data-l="Runs on"><ul class="plats">{plats}</ul></td>
-<td class="n" data-l="Downloads from hugr last week">{number(ext['downloads'])}</td><td class="n" data-l="From community last week">{community}</td></tr>""")
+<td class="n" data-l="Downloads from hugr last week">{number(ext['downloads'])}</td>
+<td class="n" data-l="From community last week">{community}</td></tr>""")
     host = cat["hosts"]["stable"]
     by_host = f"CREATE EXTENSION REPOSITORY {host};\nINSTALL {first['name']} FROM {host};"
     body = f"""<section class="hero"><div class="in">{RINGS}
@@ -205,7 +208,8 @@ def detail(cat, ext, channel):
 <section class="in split"><div>
 {note}{example}
 <h2>Versions</h2>
-<table class="versions"><thead><tr><th scope="col">Version</th><th scope="col">Repository</th><th scope="col">Published</th></tr></thead>
+<table class="versions"><thead><tr><th scope="col">Version</th><th scope="col">Repository</th>
+<th scope="col">Published</th></tr></thead>
 <tbody>{rows}</tbody></table>
 </div><aside>
 <p class="links">{docs}<a href="https://github.com/{esc(ext['repo'])}">Source on GitHub</a></p>

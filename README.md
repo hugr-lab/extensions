@@ -14,9 +14,11 @@ INSTALL mssql FROM hugr;
 LOAD mssql FROM hugr;
 ```
 
-| Repository | What it carries |
-|---|---|
-| `extensions.hugr-lab.com` | releases |
-| `extensions-nightly.hugr-lab.com` | each extension's `main`, built for the latest DuckDB release |
+| Name | Address | What it carries |
+|---|---|---|
+| `hugr` | `https://extensions.hugr-lab.com/stable` | releases |
+| `hugr_nightly` | `https://extensions-nightly.hugr-lab.com/nightly` | each extension's `main`, built for the latest DuckDB release |
+
+The site's generator is in [site/](site/README.md).
 
 The code of this repository is MIT. Each extension has its own license.
