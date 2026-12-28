@@ -126,6 +126,7 @@ jobs:
           failed=0
           for build in builds/*/*/build.json; do
             publish/install_check.sh cli/duckdb "https://$host/$CHANNEL" \
-              "$(jq -r .name "$build")" "$(jq -r .version "$build")" || failed=1
+              "$(jq -r .name "$build")" "$(jq -r .version "$build")" \
+              "$(jq -r 'if .current then "current" else "versioned" end' "$build")" || failed=1
           done
           exit $failed

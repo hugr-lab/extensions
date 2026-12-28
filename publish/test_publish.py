@@ -53,7 +53,7 @@ class Select(unittest.TestCase):
         return publish.refs(SOURCE, "stable", api([], releases))
 
     def test_the_newest_run_of_main(self):
-        self.assertEqual(publish.refs(SOURCE, "nightly", None), ["main"])
+        self.assertEqual(publish.refs(SOURCE, "nightly", None), {"main": True})
         run = publish.select(SOURCE, "nightly", "main", api([RUN, {**RUN, "id": 2, "run_number": 2}]))
         self.assertEqual(run["id"], 2)
 
@@ -64,21 +64,23 @@ class Select(unittest.TestCase):
             with self.assertRaises(publish.Refused, msg=change):
                 publish.select(SOURCE, "nightly", "main", api([{**RUN, **change}]))
 
-    def test_the_highest_release(self):
+    def test_every_release_and_only_the_highest_has_to_work(self):
         self.assertEqual(self.refs(release("v0.9.0"), release("v0.10.0"), release("v0.11.0", draft=True),
-                                   release("v0.12.0", prerelease=True), release("latest")), ["v0.10.0"])
-        self.assertEqual(self.refs(), [])
+                                   release("v0.12.0", prerelease=True), release("latest")),
+                         {"v0.10.0": True, "v0.9.0": False})
+        self.assertEqual(self.refs(), {})
 
     def test_releases_before_the_first_one_to_publish(self):
         listed = api([], [release("v0.1.1"), release("v0.2.0-rc1", prerelease=True)])
-        self.assertEqual(publish.refs({**SOURCE, "first": "v0.2.0"}, "stable", listed), ["v0.2.0-rc1"])
-        self.assertEqual(publish.refs({**SOURCE, "first": "v0.2.1"}, "stable", listed), [])
+        self.assertEqual(publish.refs({**SOURCE, "first": "v0.2.0"}, "stable", listed), {"v0.2.0-rc1": True})
+        self.assertEqual(publish.refs({**SOURCE, "first": "v0.2.1"}, "stable", listed), {})
 
-    def test_the_newest_candidate_of_a_later_version(self):
+    def test_the_candidates_of_later_versions(self):
         nine, ten = release("v0.4.0-rc9", prerelease=True, day=2), release("v0.4.0-rc10", prerelease=True, day=3)
-        self.assertEqual(self.refs(ten, release("v0.3.0"), nine), ["v0.3.0", "v0.4.0-rc10"])
-        self.assertEqual(self.refs(ten, nine), ["v0.4.0-rc10"])
-        self.assertEqual(self.refs(ten, nine, release("v0.4.0", day=4)), ["v0.4.0"])
+        self.assertEqual(self.refs(ten, release("v0.3.0"), nine),
+                         {"v0.3.0": True, "v0.4.0-rc10": True, "v0.4.0-rc9": False})
+        self.assertEqual(self.refs(ten, nine), {"v0.4.0-rc10": True, "v0.4.0-rc9": False})
+        self.assertEqual(self.refs(ten, nine, release("v0.4.0", day=4)), {"v0.4.0": True})
 
     def test_the_commit_the_tag_names(self):
         built = {**RUN, "head_branch": "v0.1.0"}
@@ -148,7 +150,7 @@ class Fetch(unittest.TestCase):
                 unittest.mock.patch.object(publish.select, "__defaults__", (gh,)), \
                 unittest.mock.patch.object(publish.tagged, "__defaults__", (gh,)):
             build = publish.fetch(SOURCE, "nightly", "main", "v2.0.1", out, published)
-            self.assertEqual(os.path.isfile(os.path.join(out, "demo", "main", "build.json")), build is not None)
+            self.assertEqual(os.path.isdir(os.path.join(out, "demo", "main")), build is not None)
             return build
 
     def test_main_names_its_commit_or_the_tag_of_it(self):
@@ -163,6 +165,57 @@ class Fetch(unittest.TestCase):
             self.assertEqual(build is not None, new, (run, duckdb))
 
 
+class Leads(unittest.TestCase):
+    def leads(self, version, *others, channel="stable"):
+        builds = [{"version": v, "duckdb": "v2.0.1"} for v in (version, *others)]
+        return publish.leads(channel, builds[0], builds[1:])
+
+    def test_the_highest_release_is_the_current_one(self):
+        self.assertTrue(self.leads("v0.10.0", "v0.9.0", "v0.11.0-rc1"))
+        self.assertFalse(self.leads("v0.9.1", "v0.10.0", "v0.9.0"))
+        self.assertFalse(self.leads("v0.11.0-rc1"))
+        self.assertTrue(self.leads("0123456789", "abcdef0123", channel="nightly"))
+        other = [{"version": "v0.10.0", "duckdb": "v2.0.0"}]
+        self.assertTrue(publish.leads("stable", {"version": "v0.9.0", "duckdb": "v2.0.1"}, other))
+
+
+class FetchCommand(unittest.TestCase):
+    def run_fetch(self, releases, broken=(), published=()):
+        """Runs `fetch` on a source with these releases; returns {version: current} and whether it failed."""
+        def fetch(source, channel, ref, duckdb, out, there):
+            if ref in broken:
+                raise publish.Refused("no finished build")
+            if any(b["version"] == ref and b["duckdb"] == duckdb for b in there):
+                return None
+            return {"name": "demo", "version": ref, "duckdb": duckdb, "platforms": ["linux_amd64"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            publish.write(os.path.join(tmp, "sources.json"),
+                          json.dumps({"duckdb": "v2.0.1", "extensions": [SOURCE]}).encode())
+            there = [{"version": v, "duckdb": d} for v, d in published]
+            publish.write(os.path.join(tmp, "published"), json.dumps({"extensions": {"demo": there}}).encode())
+            args = types.SimpleNamespace(channel="stable", only=None, out=os.path.join(tmp, "out"),
+                                         published=os.path.join(tmp, "published"))
+            with unittest.mock.patch.multiple(publish, HERE=tmp, fetch=fetch), \
+                    unittest.mock.patch.object(publish.refs, "__defaults__", (api([], list(map(release, releases))),)):
+                failed = publish.cmd_fetch(args)
+            return {b["version"]: b["current"] for b in publish.built(args.out).values()}, failed
+
+    def test_two_releases_at_once(self):
+        self.assertEqual(self.run_fetch(["v0.6.22", "v0.6.23"]), ({"v0.6.22": False, "v0.6.23": True}, False))
+
+    def test_a_fix_of_an_earlier_version(self):
+        self.assertEqual(self.run_fetch(["v0.7.0", "v0.6.23"], published=[("v0.7.0", "v2.0.1")]),
+                         ({"v0.6.23": False}, False))
+
+    def test_only_the_highest_release_fails_the_run(self):
+        self.assertEqual(self.run_fetch(["v0.6.22", "v0.6.23"], ["v0.6.22"]), ({"v0.6.23": True}, False))
+        self.assertEqual(self.run_fetch(["v0.6.22", "v0.6.23"], ["v0.6.23"]), ({"v0.6.22": True}, True))
+
+    def test_another_duckdb_asks_for_the_highest_release_only(self):
+        before = [("v0.6.22", "v2.0.0"), ("v0.6.23", "v2.0.0")]
+        self.assertEqual(self.run_fetch(["v0.6.22", "v0.6.23"], published=before), ({"v0.6.23": True}, False))
+
+
 class SignAndVerify(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -174,7 +227,7 @@ class SignAndVerify(unittest.TestCase):
             subprocess.run(["openssl", "pkey", "-in", self.path(key), "-pubout", "-out", self.path(key + ".pub")],
                            check=True, capture_output=True)
         self.build = {"name": "demo", "version": "0123456789", "ref": "main", "commit": COMMIT, "duckdb": "v2.0.1",
-                      "platforms": ["linux_amd64"]}
+                      "platforms": ["linux_amd64"], "current": True}
         publish.write(self.path("builds", "demo", "ref", "linux_amd64.duckdb_extension"), extension())
 
     def sign(self, build, channel="nightly"):
@@ -182,8 +235,8 @@ class SignAndVerify(unittest.TestCase):
         publish.cmd_sign(types.SimpleNamespace(builds=self.path("builds"), channel=channel, key=self.path("key"),
                                                out=self.path("site")))
 
-    def verify(self, key="key.pub"):
-        publish.cmd_verify(types.SimpleNamespace(folder=self.path("site"), channel="nightly", key=self.path(key)))
+    def verify(self, key="key.pub", channel="nightly"):
+        publish.cmd_verify(types.SimpleNamespace(folder=self.path("site"), channel=channel, key=self.path(key)))
 
     def test_both_places_are_signed(self):
         self.sign(self.build)
@@ -194,10 +247,12 @@ class SignAndVerify(unittest.TestCase):
     def test_a_candidate_is_no_current_build_in_stable(self):
         rc = {**self.build, "version": "v0.1.0-rc1", "ref": "v0.1.0-rc1"}
         publish.write(self.path("builds", "demo", "ref", "linux_amd64.duckdb_extension"), extension("v0.1.0-rc1"))
-        for channel, current in (("stable", False), ("nightly", True)):
-            self.sign(rc, channel)
-            self.assertEqual(os.path.isdir(self.path("site", channel, "v2.0.1")), current)
-            self.assertTrue(os.path.isdir(self.path("site", channel, "demo", "v0.1.0-rc1")))
+        self.sign({**rc, "current": False}, "stable")
+        self.assertEqual(os.listdir(self.path("site", "stable")), ["demo"])
+        self.verify(channel="stable")
+        self.sign({**rc, "current": True}, "stable")
+        with self.assertRaises(publish.Refused):
+            self.verify(channel="stable")
 
     def test_another_key_does_not_verify(self):
         self.sign(self.build)

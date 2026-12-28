@@ -3,10 +3,13 @@
 
   upload.py upload --channel nightly|stable --folder <signed> --builds <builds>
       Needs aws, and R2_BUCKET, AWS_ENDPOINT_URL, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment.
+  upload.py resign --channel nightly|stable --key <private>
+      After a key leaked: signs every file of the bucket again with the current key, then changes the list of keys.
+      Can be run again at any time. Needs the same environment as upload.
   upload.py live   --channel nightly|stable --folder <signed> [--url <address>]
       Every file of the folder answers at the public address, unchanged.
 
-A published version is never overwritten. Stable deletes nothing; nightly keeps the last 30 builds."""
+Only resign overwrites a published version. Stable deletes nothing; nightly keeps the last 30 builds."""
 import argparse
 import concurrent.futures
 import datetime
@@ -66,6 +69,12 @@ class Bucket:
             raise Refused(f"writing {key}: {result.stderr.strip()}")
         return True
 
+    def keys(self, prefix):
+        result = self.call("list-objects-v2", "--prefix", prefix, "--query", "Contents[].Key", "--output", "json")
+        if result.returncode:
+            raise Refused(f"listing {prefix}: {result.stderr.strip()}")
+        return json.loads(result.stdout or "null") or []
+
     def delete(self, key):
         result = self.call("delete-object", "--key", key)
         if result.returncode:
@@ -85,6 +94,13 @@ def documents(channel, keys):
             f"{channel}/{DOCUMENT}": as_json({"version": 1, "signature_keys": pems})}
 
 
+def newest_first(channel):
+    """In stable a fix of an earlier version stays below the later one, and a candidate below its release."""
+    if channel == "nightly":
+        return lambda build: build["run"]
+    return lambda build: (publish.numbers(build["version"]), "-" not in build["version"], build["run"])
+
+
 def equal(key, a, b):
     """The same file; another zlib may pack the same extension into other bytes."""
     return a == b or (key.endswith(".gz") and gzip.decompress(a) == gzip.decompress(b))
@@ -97,7 +113,10 @@ def same(a, b):
 def upload(bucket, channel, folder, builds, keys, today):
     """Versioned files, then current ones, then the index: a reader never sees a version that is not there yet."""
     for key, content in documents(channel, keys).items():
-        if bucket.get(key) != content:
+        there = bucket.get(key)
+        if there not in (None, content) and key.startswith(channel):
+            raise Refused("the keys have changed: run the workflow Sign again first, see SETUP.md")
+        if there != content:
             bucket.put(key, content, FRESH)
     index = json.loads(bucket.get("index.json") or b'{"extensions": {}}')
     fresh = []
@@ -105,9 +124,11 @@ def upload(bucket, channel, folder, builds, keys, today):
         known = index["extensions"].get(build["name"], [])
         if any(same(build, other) for other in known):
             print(f"{build['name']}: {build['version']} is already there")
-        elif publish.outdated(channel, build["version"], build["run"], known):
+        elif channel == "nightly" and any(build["run"] < other["run"] for other in known):
             print(f"{build['name']}: {build['version']} is older than what is there, left out")
         else:
+            if build["current"] and not publish.leads(channel, build, known):
+                raise Refused(f"{build['name']}: {build['version']} would replace a later release")
             fresh.append(build)
 
     def put(task):
@@ -121,12 +142,12 @@ def upload(bucket, channel, folder, builds, keys, today):
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for current in (False, True):
             list(pool.map(put, [(b, place, current) for b in fresh for platform in b["platforms"]
-                                for place in publish.places(b, platform, channel)[current:1 + current]]))
+                                for place in publish.places(b, platform)[current:1 + current]]))
     old = []
     for build in fresh:
         entry = {key: build[key] for key in ("version", "date", "duckdb", "platforms", "commit", "run")}
         entries = [entry] + index["extensions"].get(build["name"], [])
-        entries.sort(key=lambda e: e["run"], reverse=True)
+        entries.sort(key=newest_first(channel), reverse=True)
         if channel == "nightly":
             old += [(build["name"], gone) for gone in entries[KEEP:]]
             entries = entries[:KEEP]
@@ -137,7 +158,7 @@ def upload(bucket, channel, folder, builds, keys, today):
         bucket.put("index.json", as_json(index), FRESH)
     for name, gone in old:
         for platform in gone["platforms"]:
-            bucket.delete(f"{channel}/{publish.places({**gone, 'name': name}, platform, channel)[0]}")
+            bucket.delete(f"{channel}/{publish.places({**gone, 'name': name, 'current': False}, platform)[0]}")
         print(f"{name}: removed {gone['version']}")
     return fresh
 
@@ -149,6 +170,57 @@ def cmd_upload(args):
            today)
 
 
+def resign(bucket, channel, key, keys, public):
+    """Signs with the current key what the retired one signed. The current key is the former spare, which users trust
+    already, so files change first and the list of keys last: nobody meets a signature they cannot verify."""
+    current, retired = (os.path.join(keys, channel, name) for name in ("current.pem", "retired.pem"))
+    todo = [k for k in bucket.keys(channel + "/") if k.endswith(publish.SUFFIX + ".gz")]
+
+    def one(k):
+        packed = bucket.get(k)
+        data = gzip.decompress(packed)
+        if not publish.located(data, k[len(channel) + 1:], channel):
+            return k, "its footer names another path"
+        state = "signed before"
+        if not publish.verifies(data, current):
+            if not os.path.exists(retired) or not publish.verifies(data, retired):
+                return k, "signed with neither the current nor the retired key"
+            data, state = publish.signed(data, key), "signed"
+            if not publish.verifies(data, current):
+                raise Refused(f"the private key does not belong to {current}")
+            packed = gzip.compress(data, 6, mtime=0)
+            bucket.put(k, packed, FRESH if k.count("/") == 3 else FOREVER)  # <channel>/<duckdb>/<platform>/<file>
+        return k, state if equal(k, public(k), packed) else "stale"
+
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(one, todo))
+    count = {state: sum(s == state for _, s in results) for state in ("signed", "signed before", "stale")}
+    print(f"{len(results)} files: " + ", ".join(f"{n} {state}" for state, n in count.items()))
+    bad = [f"{k}: {state}" for k, state in results if state not in count]
+    if bad:
+        raise Refused("the list of keys stays as it was\n" + "\n".join(bad))
+    if count["stale"]:
+        raise Refused(f"the public address still answers with old files: purge the cache of {HOSTS[channel]} in "
+                      "Cloudflare and run this again. The list of keys stays as it was")
+    for k, content in documents(channel, keys).items():
+        bucket.put(k, content, FRESH)
+    print("the list of keys is changed")
+
+
+def answer(address, place):
+    request = urllib.request.Request(f"{address}/{place}", headers={"User-Agent": "hugr-extensions-check"})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        if response.geturl() != request.full_url or response.headers.get("Content-Encoding"):
+            raise Refused(f"{place}: redirected or encoded, DuckDB cannot read it")
+        return response.read()
+
+
+def cmd_resign(args):
+    address = args.url or f"https://{HOSTS[args.channel]}"
+    resign(Bucket(os.environ["R2_BUCKET"]), args.channel, args.key, os.path.join(publish.HERE, "keys"),
+           lambda place: answer(address, place))
+
+
 def cmd_live(args):
     address = args.url or f"https://{HOSTS[args.channel]}"
     root = os.path.join(args.folder, args.channel)
@@ -158,12 +230,8 @@ def cmd_live(args):
         raise Refused(f"no files in {root}")
 
     def compare(place):
-        request = urllib.request.Request(f"{address}/{place}", headers={"User-Agent": "hugr-extensions-check"})
-        with urllib.request.urlopen(request, timeout=120) as answer:
-            if answer.geturl() != request.full_url or answer.headers.get("Content-Encoding"):
-                raise Refused(f"{place}: redirected or encoded, DuckDB cannot read it")
-            if not equal(place, answer.read(), read(os.path.join(args.folder, place))):
-                raise Refused(f"{place}: another content at the public address")
+        if not equal(place, answer(address, place), read(os.path.join(args.folder, place))):
+            raise Refused(f"{place}: another content at the public address")
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         list(pool.map(compare, files))
@@ -173,12 +241,14 @@ def cmd_live(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(required=True)
-    for name, run in (("upload", cmd_upload), ("live", cmd_live)):
+    for name, run, needed, optional in (("upload", cmd_upload, ("folder", "builds"), ()),
+                                        ("resign", cmd_resign, ("key",), ("url",)),
+                                        ("live", cmd_live, ("folder",), ("url",))):
         command = commands.add_parser(name)
         command.set_defaults(run=run)
         command.add_argument("--channel", choices=("nightly", "stable"), required=True)
-        command.add_argument("--folder", required=True)
-        command.add_argument(*(("--builds",) if name == "upload" else ("--url",)), required=name == "upload")
+        for option in needed + optional:
+            command.add_argument("--" + option, required=option in needed)
     args = parser.parse_args()
     try:
         args.run(args)

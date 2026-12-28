@@ -83,10 +83,29 @@ With both channels running, `PUBLISH` is `nightly stable`.
 
 ## If a key leaks
 
-1. Make a new pair with `openssl` as `new_keys.sh` does; the script itself refuses a channel that has keys.
-   In `publish/keys/<channel>`, the old spare becomes `current.pem` and the new public key `spare.pem`.
-2. Set `SIGNING_KEY` to the old spare's private key from the backup and publish. Users who added the
-   repository before trust it already.
-3. They also go on trusting the leaked key until they run `CREATE OR REPLACE EXTENSION REPOSITORY`, so tell them to.
+The spare takes over. Users trust it already, so what they install goes on working through all of this.
 
-Files signed with the leaked key have to be signed again with the new one. There is no command for that yet.
+1. Get the encrypted backup and its password, and run on a new branch:
+
+   ```bash
+   publish/new_keys.sh $CH "$HOME/Library/Mobile Documents/com~apple~CloudDocs/hugr-extensions-keys/$CH" leaked
+   ```
+
+   In `publish/keys/$CH` the leaked key becomes `retired.pem`, the spare `current.pem`, and there is a new `spare.pem`.
+   `SIGNING_KEY` is now the former spare. Until step 2 is merged, publications of the channel fail.
+2. Merge the public keys with a pull request.
+3. Sign all files of the channel again:
+
+   ```bash
+   gh workflow run sign-again.yml -R $REPO -f channel=$CH
+   ```
+
+   It fails with "purge the cache" if Cloudflare still answers with old files. Then purge the host's cache there
+   (Caching, Configuration, Custom Purge, Hostname) and run it again. The list of keys changes only after every file at
+   the public address has the new signature.
+4. Tell users: those who added the repository before go on trusting the leaked key until they run
+   `CREATE OR REPLACE EXTENSION REPOSITORY`. After that, what they installed before has to be installed again with
+   `FORCE INSTALL`, and so it is for anyone who reads the list of keys at every load, like hugr-platform.
+
+If somebody could also write to the bucket, do not sign again: a file could be a forged one with the leaked signature.
+Delete the files and publish them again from the builds on GitHub.
