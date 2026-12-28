@@ -7,7 +7,7 @@
       After a key leaked: signs every file of the bucket again with the current key, then changes the list of keys.
       Can be run again at any time. Needs the same environment as upload.
   upload.py live   --channel nightly|stable --folder <signed> [--url <address>]
-      Every file of the folder answers at the public address, unchanged.
+      Every file of the folder answers at the public address, unchanged. Waits while Cloudflare remembers a 404.
 
 Only resign overwrites a published version. Stable deletes nothing; nightly keeps the last 30 builds."""
 import argparse
@@ -18,6 +18,8 @@ import json
 import os
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 import publish
@@ -25,6 +27,7 @@ from publish import Refused, read
 
 HOSTS = {"stable": "extensions.hugr-lab.com", "nightly": "extensions-nightly.hugr-lab.com"}
 KEEP = 30
+PATIENCE = 360  # seconds; Cloudflare remembers a 404 for three minutes, and an INSTALL in between starts a new one
 FRESH = "no-cache"
 FOREVER = "public, max-age=31536000, immutable"
 DOCUMENT = ".well-known/duckdb-extension-repo.json"
@@ -229,8 +232,19 @@ def cmd_live(args):
     if not files:
         raise Refused(f"no files in {root}")
 
+    start = time.monotonic()
+
+    def published(place):
+        while True:
+            try:
+                return answer(address, place)
+            except urllib.error.HTTPError as error:
+                if error.code != 404 or time.monotonic() - start > PATIENCE:
+                    raise Refused(f"{place}: HTTP {error.code} at the public address") from error
+            time.sleep(15)
+
     def compare(place):
-        if not equal(place, answer(address, place), read(os.path.join(args.folder, place))):
+        if not equal(place, published(place), read(os.path.join(args.folder, place))):
             raise Refused(f"{place}: another content at the public address")
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
