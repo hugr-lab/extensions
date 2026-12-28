@@ -16,7 +16,7 @@
      "build": {"exclude_archs": "osx_amd64;windows_arm64;wasm_mvp;wasm_eh;wasm_threads",
                "vcpkg_commit": "52c9e08cdf8580d2d9762f547d22b96fd81e82f2", "skip_tests": "true"}},
     {"name": "mssql_ducklake", "repo": "hugr-lab/mssql-ducklake", "workflow": "distribution.yml",
-     "requires": ["mssql"],
+     "release_workflow": "release.yml", "requires": ["mssql"],
      "first": "v0.2.0", "rebuild": {"v0.2.0": "d4d7a40beafda896ada610faf0bd64bf5db642e8"},
      "build": {"exclude_archs": "osx_amd64;windows_arm64;wasm_mvp;wasm_eh;wasm_threads", "skip_tests": "true"}},
     {"name": "acl", "repo": "hugr-lab/duckdb-acl", "workflow": "distribution.yml"},
