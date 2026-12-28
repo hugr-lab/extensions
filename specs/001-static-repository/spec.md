@@ -73,8 +73,8 @@ one. A workflow runs on a schedule and by hand, and looks for new finished build
 
 One publication per channel at a time. Running it again changes nothing.
 
-Open: whether `GITHUB_TOKEN` may read the artifacts of our other public repositories. If not, a GitHub App with
-`actions: read` does.
+The workflow's own `GITHUB_TOKEN`, with `contents: read` alone, reads the builds of our other public repositories. Checked
+by the rehearsal workflow on 2026-12-28.
 
 ## Keys
 
