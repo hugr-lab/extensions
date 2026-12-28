@@ -316,6 +316,7 @@
   },
   {
    "name": "hugr_node",
+   "soon": true,
    "repo": "hugr-lab/hugr-node",
    "license": "BUSL-1.1",
    "description": "The hugr platform's node agent: cluster profile, node groups, drift and fleet operations.",

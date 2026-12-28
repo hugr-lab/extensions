@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Builds the static site: site/build.py <catalog.json> <out> [--channel nightly]
+"""Builds the static site: site/build.py <catalog.json> <out> [--channel nightly] [--preview]
 
 One page for the catalogue and one for each extension. Python's standard library only."""
 import argparse
+import hashlib
 import html
 import json
 import os
 import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = "https://hugr-lab.com/extensions/"
 OS_NAMES = [("linux", "Linux"), ("osx", "macOS"), ("windows", "Windows")]
 ARCH = {"amd64": "x64", "arm64": "arm64", "amd64_mingw": "x64 MinGW", "amd64_musl": "x64 musl",
         "arm64_musl": "arm64 musl"}
@@ -16,6 +18,12 @@ ARCH = {"amd64": "x64", "arm64": "arm64", "amd64_mingw": "x64 MinGW", "amd64_mus
 
 def esc(value):
     return html.escape(str(value), quote=True)
+
+
+def asset(name, root):
+    """The address of an asset with a hash of its content: hugr-lab.com lets browsers keep css and js for a week."""
+    with open(os.path.join(HERE, "assets", name), "rb") as f:
+        return f"{root}assets/{name}?v={hashlib.sha256(f.read()).hexdigest()[:10]}"
 
 
 def number(value):
@@ -82,7 +90,10 @@ repository, once on each machine</summary>
 </details>"""
 
 
-def page(cat, title, description, body, root):
+def page(cat, title, description, body, path):
+    root = "../" if path else ""
+    end = "index.html" if cat.get("preview") else ""
+    robots = '<meta name="robots" content="noindex">\n' if cat.get("sample") else ""
     data = {"hosts": cat["hosts"], "names": cat["names"], "extensions": {
         e["name"]: {"requires": e["requires"], "stable": [v["version"] for v in e["stable"]],
                     "nightly": [v["version"] for v in e["nightly"]], "community": bool(e["community"])}
@@ -97,14 +108,22 @@ def page(cat, title, description, body, root):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
+{robots}<link rel="canonical" href="{SITE}{path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hugr Lab">
+<meta property="og:title" content="{esc(title)}">
+<meta property="og:description" content="{esc(description)}">
+<meta property="og:url" content="{SITE}{path}">
+<meta property="og:image" content="https://hugr-lab.com/assets/img/social-card.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}assets/favicon.svg">
-<link rel="stylesheet" href="{root}assets/site.css">
+<link rel="stylesheet" href="{asset('site.css', root)}">
 </head>
 <body>
 {sample}
 <header class="top"><div class="in">
-<a class="logo" href="https://hugr-lab.com"><img src="{root}assets/hugr-logo.svg" alt="hugr-lab" height="36"></a>
-<nav><a href="{root}index.html">Extensions</a><a href="{root}index.html#keys">Keys</a>
+<a class="logo" href="https://hugr-lab.com"><img src="{root}assets/hugr-logo.svg" alt="Hugr Lab" height="36"></a>
+<nav><a href="{root + end or './'}">Extensions</a><a href="{root}{end}#keys">Keys</a>
 <a href="https://github.com/hugr-lab/extensions">GitHub</a></nav>
 </div></header>
 <main>
@@ -115,7 +134,7 @@ def page(cat, title, description, body, root):
 <a href="https://hugr-lab.com/datenschutz/">Datenschutz</a></nav>
 </div></footer>
 <script type="application/json" id="catalog">{embedded}</script>
-<script src="{root}assets/site.js"></script>
+<script src="{asset('site.js', root)}"></script>
 </body>
 </html>
 """
@@ -127,19 +146,24 @@ RINGS = ('<svg class="rings" viewBox="780 200 330 480" aria-hidden="true"><g fil
          '<circle cx="988.7" cy="396.2" r="46" class="r3"/></svg>')
 
 
+SOON = '<span class="soon">Soon</span>'  # in place of a release
+
+
 def index(cat, channel):
     first = cat["extensions"][0]
+    end = "index.html" if cat.get("preview") else ""
     rows = []
     for ext in cat["extensions"]:
         name = esc(ext["name"])
         stable = (f'{esc(ext["stable"][0]["version"])}<small>{esc(ext["stable"][0]["date"])}</small>'
-                  if ext["stable"] else '<span class="none">No release yet</span>')
+                  if ext["stable"] else SOON)
         night = (f'<code>{esc(ext["nightly"][0]["version"][:7])}</code><small>{esc(ext["nightly"][0]["date"])}</small>'
                  if ext["nightly"] else '<span class="none">None</span>')
         plats = "".join(f"<li>{label}<small>{esc(', '.join(archs(ext, key)))}</small></li>"
                         for key, label in OS_NAMES if archs(ext, key))
         community = number(ext["community"]["downloads"]) if ext["community"] else '<span class="none">Not there</span>'
-        rows.append(f"""<tr><th scope="row"><a href="{name}/index.html">{name}</a><p>{esc(ext['description'])}</p></th>
+        rows.append(f"""<tr><th scope="row"><a href="{name}/{end}">{name}</a><p>{esc(ext['description'])}</p>
+<small>License: {esc(ext['license'])}</small></th>
 <td data-l="hugr">{stable}</td><td data-l="hugr_nightly">{night}</td>
 <td data-l="Runs on"><ul class="plats">{plats}</ul></td>
 <td class="n" data-l="Downloads from hugr last week">{number(ext['downloads'])}</td>
@@ -147,7 +171,7 @@ def index(cat, channel):
     host = cat["hosts"]["stable"]
     by_host = f"CREATE EXTENSION REPOSITORY {host};\nINSTALL {first['name']} FROM {host};"
     body = f"""<section class="hero"><div class="in">{RINGS}
-<h1>DuckDB extensions, signed by hugr-lab</h1>
+<h1>DuckDB extensions, signed by Hugr Lab</h1>
 {builder(cat, first, channel_of(first, channel), True)}
 <p class="fine">The hugr repositories need DuckDB 2.0 or later. Keep their name in <code>LOAD</code>: without it DuckDB
 looks only among its own and the community extensions.</p>
@@ -180,8 +204,8 @@ from here that one of them did not sign.</p>
 without it and add the repository by its host. The host is then its name:</p>
 {code(by_host)}
 </div></div></section>"""
-    return page(cat, "hugr-lab extensions for DuckDB",
-                "Signed DuckDB extensions by hugr-lab: SQL Server, DuckLake, secrets, access control and more.", body, "")
+    return page(cat, "DuckDB extensions by Hugr Lab",
+                "Signed DuckDB extensions by Hugr Lab: SQL Server, DuckLake, secrets, access control and more.", body, "")
 
 
 def detail(cat, ext, channel):
@@ -202,7 +226,7 @@ def detail(cat, ext, channel):
     note = f'<p class="note">{esc(ext["note"])}</p>' if ext["note"] else ""
     docs = f'<a href="{esc(ext["docs"])}">Documentation</a>' if ext["docs"] else ""
     body = f"""<section class="hero small"><div class="in">
-<h1>{name}</h1><p class="lead">{esc(ext['description'])}</p>
+<h1>{name}{'' if ext['stable'] or ext['community'] else ' ' + SOON}</h1><p class="lead">{esc(ext['description'])}</p>
 {builder(cat, ext, channel_of(ext, channel), False)}
 </div></section>
 <section class="in split"><div>
@@ -217,17 +241,24 @@ def detail(cat, ext, channel):
 <div><dt>Downloads last week</dt><dd>{number(ext['downloads'])} from hugr, updates included</dd></div></dl>
 <h2>From community</h2>{community}
 </aside></section>"""
-    return page(cat, f"{ext['name']}, a DuckDB extension by hugr-lab", ext["description"], body, "../")
+    return page(cat, f"{ext['name']}, a DuckDB extension by Hugr Lab", ext["description"], body,
+                f"{ext['name']}/")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("catalog")
     parser.add_argument("out")
+    parser.add_argument("--preview", action="store_true",
+                        help="link to index.html, for opening the files directly")
     parser.add_argument("--channel", choices=("stable", "nightly"), default="stable")
     args = parser.parse_args()
     with open(args.catalog, encoding="utf-8") as f:
         cat = json.load(f)
+    cat["preview"] = args.preview
+    for ext in cat["extensions"]:
+        if ext.get("soon"):  # released, but not announced yet
+            ext["stable"] = []
     absent = [e["name"] for e in cat["extensions"] if not e["stable"] and not e["nightly"]]
     if absent:
         parser.error(f"in neither of our repositories: {', '.join(absent)}")
@@ -235,12 +266,16 @@ def main():
     pages = {"index.html": index(cat, args.channel)}
     for ext in cat["extensions"]:
         pages[os.path.join(ext["name"], "index.html")] = detail(cat, ext, args.channel)
+    pages["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+                            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                            + "".join(f"<url><loc>{SITE}{path[:-len('index.html')]}</loc></url>\n" for path in pages)
+                            + "</urlset>\n")
     for path, text in pages.items():
         path = os.path.join(args.out, path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-    print(f"{len(pages)} pages in {args.out}")
+    print(f"{len(pages) - 1} pages in {args.out}")
 
 
 if __name__ == "__main__":

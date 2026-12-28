@@ -51,7 +51,15 @@ class Pages(unittest.TestCase):
                     links = re.findall(r'(?:href|src)="([^"#]+)', f.read())
                 for link in links:
                     if not link.startswith("https://"):
-                        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(page), link)), (page, link))
+                        path = os.path.join(os.path.dirname(page), link.split("?")[0])
+                        path = os.path.join(path, "index.html") if link.endswith("/") else path
+                        self.assertTrue(os.path.isfile(path), (page, link))
+            with open(os.path.join(out, "sitemap.xml"), encoding="utf-8") as f:
+                self.assertEqual(f.read().count("<loc>https://hugr-lab.com/extensions/"), len(pages))
+            with open(os.path.join(out, "hugr_node", "index.html"), encoding="utf-8") as f:
+                page = f.read()
+            self.assertIn(build.SOON, page)
+            self.assertNotIn("v0.6.21", page)
 
     def test_without_a_release_the_page_offers_nightly(self):
         page = html.unescape(build.detail(CATALOG, extension("tsql"), "stable"))
@@ -68,6 +76,13 @@ class Pages(unittest.TestCase):
                                  capture_output=True, text=True)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("in neither of our repositories: mssql", run.stderr)
+
+    def test_soon_marks_what_has_no_release(self):
+        for ext in CATALOG["extensions"]:
+            self.assertEqual(build.SOON in build.detail(CATALOG, ext, "stable"), not ext["stable"] and not ext["community"],
+                             ext["name"])
+        self.assertEqual(build.index(CATALOG, "stable").count(build.SOON),
+                         sum(not e["stable"] for e in CATALOG["extensions"]))
 
     def test_descriptions_are_text(self):
         catalog = copy.deepcopy(CATALOG)
