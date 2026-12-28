@@ -1,0 +1,5 @@
+{
+  "name": "extension-docs",
+  "description": "Which documentation of a hugr-lab DuckDB extension to update, and when",
+  "author": { "name": "hugr-lab" }
+}

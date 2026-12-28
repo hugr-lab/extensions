@@ -43,8 +43,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Build from what is published
+        env:
+          REPOSITORIES: ${{ vars.SITE_REPOSITORIES == 'true' && 'true' || '' }}
         run: |
-          python3 site/collect.py data
+          # REPOSITORIES=true: the texts come from docs/extension-page/ of each extension.
+          python3 site/collect.py data ${REPOSITORIES:+--repositories}
           python3 site/build.py data dist
       - id: live
         name: Compare with the site
@@ -69,3 +72,7 @@ jobs:
             sleep 10
           done
           exit 1
+      - name: Every published text follows the rules
+        run: |
+          cat data/problems.txt
+          test ! -s data/problems.txt

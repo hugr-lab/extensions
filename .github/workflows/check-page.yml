@@ -1,0 +1,24 @@
+name: Check page
+
+# Called by the repositories of the extensions, for their docs/extension-page/.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check docs/extension-page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: hugr-lab/extensions
+          path: .hugr-extensions
+          persist-credentials: false
+      - run: python3 .hugr-extensions/site/check.py docs/extension-page

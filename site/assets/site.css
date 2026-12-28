@@ -92,7 +92,9 @@ pre, code { font-variant-ligatures: none; }
 .shot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 40px 72px; align-items: start; }
 .shot figure { margin: 0; width: 352px; max-width: 100%; }
 .shot img { display: block; width: 100%; height: auto; padding: 16px; border: 1px solid var(--line); border-radius: 20px; background: #f6fafd; }
-.shot figcaption { margin-top: 10px; font-size: 14px; color: var(--soft); }
+.story > figure { margin: 24px 0; max-width: 860px; }
+.story > figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 20px; }
+.story figcaption { margin-top: 10px; font-size: 14px; color: var(--soft); }
 .gains { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 72px; margin: 0; padding: 0; list-style: none; }
 .gains b { display: block; font-size: 17px; }
 .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin-bottom: 20px; }

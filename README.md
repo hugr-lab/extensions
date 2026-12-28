@@ -21,4 +21,11 @@ LOAD mssql FROM hugr;
 
 The site's generator is in [site/](site/README.md).
 
+Agents that work on one of the extensions learn from a skill which documentation to update and when:
+
+```bash
+claude plugin marketplace add hugr-lab/extensions
+claude plugin install extension-docs@hugr-lab
+```
+
 The code of this repository is MIT. Each extension has its own license.
