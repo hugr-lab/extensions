@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+*.pyc
+/dist/
+# never a key
+*.pem
+*.key
+# local design notes
+/design/

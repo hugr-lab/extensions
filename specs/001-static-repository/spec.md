@@ -1,0 +1,115 @@
+# Spec 001: two static extension repositories, stable and nightly
+
+- **Status**: accepted 2026-12-28, not implemented
+- **Date**: 2026-12-28
+- **Author**: hugr-lab
+
+## Summary
+
+hugr-lab's DuckDB extensions are served from two static repositories in Cloudflare R2, signed with hugr-lab's own keys and
+described by a generated site. DuckDB 2.0.1 installs from them without `-unsigned` and without changing a setting.
+
+## Decisions
+
+- Two repositories: `extensions.hugr-lab.com` (stable) and `extensions-nightly.hugr-lab.com` (nightly).
+- Stable is published from releases. The tag `v*` is the approval; there is no further confirmation.
+- Nightly is each extension's `main`, built for the latest DuckDB release.
+- This repository fetches finished builds and signs them. The extensions' repositories get no key and no access to R2.
+- Signing keys live in GitHub for now, not in a KMS.
+- `INSTALL .. FROM .. VERSION ..` works.
+- Submissions to DuckDB's community repository go on as before, by hand. Nothing here automates them.
+
+## What a user types
+
+```sql
+CREATE EXTENSION REPOSITORY extensions.hugr-lab.com;
+INSTALL mssql FROM extensions.hugr-lab.com;
+INSTALL mssql FROM extensions.hugr-lab.com VERSION 'v0.3.0';
+LOAD mssql FROM extensions.hugr-lab.com;
+```
+
+- DuckDB 2.0.1 or later. DuckDB 2.0.0 has no form by host: it needs `SET allow_extension_repositories = 'allowed'` and
+  `WITH PREFIX`.
+- The version is quoted: `VERSION v0.3.0` is a parser error. Checked on 2.0.1.
+- `LOAD mssql` without `FROM` does not find an extension installed from here. Checked on 2.0.1.
+
+## Layout
+
+One bucket per host. `<ch>` is `stable` or `nightly`.
+
+```text
+/.well-known/duckdb-extension-repo.json          {"version": 1, "repository_url": "https://<host>/<ch>"}
+/index.html, /<name>/index.html, /index.json     the site
+/<ch>/.well-known/duckdb-extension-repo.json     {"version": 1, "signature_keys": [current, spare]}
+/<ch>/<duckdb>/<platform>/<name>.duckdb_extension.gz                     the current build
+/<ch>/<name>/<version>/<duckdb>/<platform>/<name>.duckdb_extension.gz    every version
+```
+
+- `<version>` is the one in the file's footer: the tag in stable (`v0.3.0`), the commit in nightly.
+- A versioned path is never overwritten. Nothing is deleted from stable. Nightly keeps the last 30 builds of an extension.
+- Current files for older DuckDB versions stay: one 404 fails a user's whole `UPDATE EXTENSIONS`.
+- Caching: `no-cache` for `.well-known`, current builds and the site; `immutable` for versioned paths. No
+  `Content-Encoding`, and no redirect on a path that `INSTALL` reads.
+
+## Publication
+
+`sources.yml` lists each extension: repository, workflow, name, path of `description.yml`, channels. A workflow runs on a
+schedule and by hand, and looks for new finished builds.
+
+1. **Select.** A run counts only if its event is `push`, its head repository is the extension's own and not a fork, its
+   workflow is the listed one, and its ref is `main` (nightly) or a tag `v*` with a published GitHub release (stable).
+   Drafts and pre-releases are skipped.
+2. **Check**, without secrets: the footer's name, platform, DuckDB version and extension version. In stable the version
+   equals the tag. DuckDB does not compare a path's version with the footer's, so this check is the only one.
+3. **Sign**, in the channel's environment. This job builds and runs no code of the extensions.
+4. **Upload**: versioned files, then current ones, then `index.json` and the site.
+5. **Verify** from the live address: every signature, and on linux_amd64 `INSTALL` with and without `VERSION`, and `LOAD`.
+
+One publication per channel at a time. Running it again changes nothing.
+
+Open: whether `GITHUB_TOKEN` may read the artifacts of our other public repositories. If not, a GitHub App with
+`actions: read` does.
+
+## Keys
+
+- RSA-2048, one pair for stable and another for nightly. The private key is a secret of the environment `stable` or
+  `nightly` of this repository, open to `main` only.
+- Not an organization secret: one repository signs, so nobody else needs to read it.
+- Each channel has a spare key, kept offline by the owner, whose public half is listed from the first day. DuckDB pins the
+  keys at `CREATE EXTENSION REPOSITORY` and reads them again only at `CREATE OR REPLACE`.
+- The right to create a tag `v*` in an extension's repository is the right to publish to stable. Rulesets in the
+  extensions' repositories name who may create such tags; nobody may move or delete one.
+
+## The site
+
+- An entry comes from the extension's `description.yml`, in the community repository's format. Versions, dates and
+  platforms come from the published files, because a `description.yml` on `main` can be older than the last release.
+- Each entry shows our versions and the community one, which may lag behind.
+- Community downloads: `community-extensions.duckdb.org/downloads-last-week.json`.
+- Ours: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
+  https `UPDATE EXTENSIONS` downloads everything again, so the figure is called "downloads, updates included".
+
+## Extensions
+
+| Name | Repository | Needed before nightly |
+|---|---|---|
+| tsql | duckdb-tsql | nothing; it goes first |
+| tresor, cpt, emeans | tresor, duck-changepoint, duck-emeans | nothing |
+| acl, acl_otel | duckdb-acl, acl-otel | nothing |
+| hugr_node | hugr-node | a `description.yml`; Linux only |
+| mssql | mssql-extension | a build of `main` for all platforms |
+| mssql_ducklake | mssql-ducklake | DuckDB 2.0.1; it does not find our `mssql` unless `LOAD mssql FROM ..` ran first |
+| xmla | xmla-extention | a distribution build of `main`; Linux only |
+
+plducksql comes later. hugr-node's GitHub Pages address stays while released charts of hugr-platform point to it.
+
+## Steps
+
+1. The nightly bucket, DNS and keys; `tsql` goes all the way; `CREATE EXTENSION REPOSITORY <host>` checked live.
+2. The site and the download counter.
+3. The other extensions that are ready, then mssql together with mssql_ducklake, then xmla.
+4. Stable, from the next releases on.
+
+## Out of scope
+
+wasm (signed differently, not checked), DuckDB 1.5, mirrors of other people's extensions, private extensions.
