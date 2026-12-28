@@ -83,6 +83,7 @@ tr > :last-child { padding-right: 0; }
 .two .in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 72px; padding-block: 56px; }
 .two p { max-width: 62ch; }
 
+pre, code { font-variant-ligatures: none; }
 .story { padding-block: 48px 0; }
 .story p, .story li { max-width: 68ch; }
 .story h2:not(:first-child) { margin-top: 48px; }

@@ -30,7 +30,8 @@ transactions.</li>
 <div><h3>SQL Server</h3>
 <sql>CREATE SECRET sales_db (TYPE mssql,
   host 'sql.example.com', port 1433,
-  database 'sales', user 'reader', password '...');
+  database 'sales',
+  user 'reader', password '...');
 ATTACH '' AS ms (TYPE mssql, SECRET sales_db);
 
 FROM ms.dbo.customers LIMIT 10;</sql></div>
@@ -38,7 +39,8 @@ FROM ms.dbo.customers LIMIT 10;</sql></div>
 <sql>INSTALL azure; LOAD azure;
 CREATE SECRET az (TYPE azure,
   PROVIDER credential_chain, CHAIN 'cli');
-ATTACH 'Server=example.database.windows.net;Database=sales'
+ATTACH
+  'Server=db.database.windows.net;Database=sales'
   AS ms (TYPE mssql, AZURE_SECRET 'az');</sql></div>
 </div>
 <h2>New in nightly, coming in 0.4.0</h2>
@@ -52,7 +54,8 @@ FROM bk.dbo.orders LIMIT 10;</sql></div>
 <div><h3>Go back to any moment</h3>
 <p>Attach a folder of full, differential and log backups, and read the database as it was at a given time.</p>
 <sql>ATTACH '/backups/sales/*' AS sales
-  (TYPE mssql_backup, history true, recovery true);
+  (TYPE mssql_backup,
+   history true, recovery true);
 SELECT count(*) FROM sales.dbo.orders
   AT (TIMESTAMP => TIMESTAMP '2026-12-28 09:12');</sql></div>
 </div>

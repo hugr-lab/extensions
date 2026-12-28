@@ -6,8 +6,10 @@ and every statement is rewritten before it runs, so it reaches only the rows and
 <div><h3>Say what a role may see</h3>
 <sql>ACL ADMIN CREATE VIRTUAL TABLE shop.orders
   AS warehouse.main.orders;
-ACL ADMIN CREATE ROLE analyst CLAIMS (tenant = 'acme');
-ACL ADMIN GRANT CATALOG shop TO ROLE analyst MAIN;
+ACL ADMIN CREATE ROLE analyst
+  CLAIMS (tenant = 'acme');
+ACL ADMIN GRANT CATALOG shop
+  TO ROLE analyst MAIN;
 ACL ADMIN GRANT TABLE shop.orders TO ROLE analyst
   WITH (select)
   RLS (tenant = acl_claim('tenant'))
@@ -45,11 +47,13 @@ ACL ADMIN CREATE VIRTUAL CATALOG shop;
 SET GLOBAL acl_allow_anonymous_admin = false;</sql></div>
 <div><h3>2. Let people in</h3>
 <sql>-- before the last line on the left
-ACL ADMIN CREATE ISSUER 'https://login.example.com/realm'
+ACL ADMIN CREATE ISSUER
+  'https://login.example.com/realm'
   AUDIENCES ('duckdb') ROLE CLAIM 'roles';
 
 -- after it: Arrow Flight SQL, with TLS
-SELECT acl_flight_serve('grpc+tls://0.0.0.0:31337',
+SELECT acl_flight_serve(
+  'grpc+tls://0.0.0.0:31337',
   'cert.pem', 'key.pem');</sql></div>
 </div>
 <p>All steps are in <a href="https://hugr-lab.github.io/duckdb-acl/getting-started">Getting started</a>.</p>

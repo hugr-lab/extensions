@@ -4,7 +4,8 @@
 any OpenTelemetry collector, and from there to Grafana, Application Insights or whatever you use.</p>
 <div class="steps">
 <div><h3>Point it at your collector</h3>
-<sql>SET GLOBAL acl_otel_endpoint = 'http://otel-collector:4318';
+<sql>SET GLOBAL acl_otel_endpoint =
+  'http://otel-collector:4318';
 SET GLOBAL acl_audit_level = 'all';</sql></div>
 <div><h3>Check that it arrives</h3>
 <sql>SELECT acl_audit_flush();

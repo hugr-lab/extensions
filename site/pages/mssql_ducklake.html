@@ -2,17 +2,15 @@
 <h2>A data lake whose catalog is in your SQL Server</h2>
 <p>DuckLake keeps the data in Parquet files and everything about it, such as tables, snapshots and statistics, in a
 database. With this extension that database can be SQL Server, which you may already run, back up and monitor.</p>
-<div class="steps">
-<div><h3>1. Attach the lake</h3>
-<sql>ATTACH 'ducklake:mssql:Server=sql.example.com;Database=lake_meta;User Id=lake;Password=...'
-  AS lake (DATA_PATH 's3://lake/data/');</sql></div>
-<div><h3>2. Use it like any DuckLake</h3>
+<h3>1. Attach the lake</h3>
+<sql>ATTACH 'ducklake:mssql:Server=sql.corp;Database=lake_meta;User Id=lake;Password=...'
+  AS lake (DATA_PATH 's3://lake/data/');</sql>
+<h3>2. Use it like any DuckLake</h3>
 <sql>CREATE TABLE lake.orders AS
   FROM 'orders/*.parquet';
 UPDATE lake.orders SET amount = 0 WHERE id = 7;
 -- as it was before the update; in a new lake that is version 1
-SELECT sum(amount) FROM lake.orders AT (VERSION => 1);</sql></div>
-</div>
+SELECT sum(amount) FROM lake.orders AT (VERSION => 1);</sql>
 <p>The first <code>ATTACH</code> creates the catalog in an empty database. Every later one opens it. The data path
 can be a local folder too. For S3, create a
 <a href="https://duckdb.org/docs/current/core_extensions/httpfs/s3api">DuckDB secret</a> first.</p>
