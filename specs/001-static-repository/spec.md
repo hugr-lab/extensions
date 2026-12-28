@@ -136,8 +136,8 @@ by the rehearsal workflow on 2026-12-28.
 | tresor, cpt, emeans | tresor, duck-changepoint, duck-emeans | nothing |
 | acl, acl_otel | duckdb-acl, acl-otel | nothing |
 | hugr_node | hugr-node | a `description.yml`; Linux only |
-| mssql | mssql-extension | a build of `main` for all platforms |
-| mssql_ducklake | mssql-ducklake | DuckDB 2.0.1; it does not find our `mssql` unless `LOAD mssql FROM ..` ran first |
+| mssql | mssql-extension | nothing; `distribution.yml` builds `main` for all platforms |
+| mssql_ducklake | mssql-ducklake | mssql in nightly too: it loads `mssql` from the repository it came from |
 | xmla | xmla-extention | a distribution build of `main`; Linux only |
 
 plducksql comes later. hugr-node's GitHub Pages address stays while released charts of hugr-platform point to it.
