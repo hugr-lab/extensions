@@ -1,0 +1,66 @@
+{
+  const cat = JSON.parse(document.getElementById('catalog').textContent);
+  const $ = id => document.getElementById(id);
+  const form = $('builder');
+
+  const setup = channel => `SET allow_extension_repositories = 'allowed';
+CREATE EXTENSION REPOSITORY ${cat.names[channel]}
+  WITH PREFIX 'https://${cat.hosts[channel]}/${channel}';`;
+
+  const sql = (name, source, version) => {
+    const repo = cat.names[source] ?? source;
+    const load = source === 'community' ? '' : ` FROM ${repo}`;
+    const pin = version ? ` VERSION '${version}'` : '';
+    return [...cat.extensions[name].requires, name]
+      .map(n => `INSTALL ${n} FROM ${repo}${n === name ? pin : ''};\nLOAD ${n}${load};`).join('\n');
+  };
+
+  const update = changed => {
+    const name = $('b-ext') ? $('b-ext').value : form.dataset.ext;
+    const ext = cat.extensions[name];
+    const source = $('b-ch');
+    const has = { stable: ext.stable.length > 0, nightly: ext.nightly.length > 0, community: ext.community };
+    for (const o of source.options) o.disabled = !has[o.value];
+    let note = '';
+    if (!has[source.value]) {
+      const missing = source.selectedOptions[0].text;
+      source.value = has.stable ? 'stable' : 'nightly';
+      note = `${name} is not in ${missing} yet, so this is ${source.selectedOptions[0].text}.`;
+    }
+    const own = source.value !== 'community';
+    if (changed !== 'b-ver') {
+      $('b-ver').replaceChildren(new Option('the latest version', ''), ...(own ? ext[source.value] : []).map(v => new Option(v, v)));
+    }
+    if (ext.requires.length) note += `${note ? ' ' : ''}${name} needs ${ext.requires.join(' and ')}, so that is loaded first.`;
+    $('b-note').textContent = note;
+    $('b-first').hidden = !own;
+    if (own) {
+      $('b-repo').textContent = cat.names[source.value];
+      $('b-setup').textContent = setup(source.value);
+    }
+    for (const select of form.querySelectorAll('select')) {
+      select.previousElementSibling.textContent = select.selectedOptions[0].text;
+    }
+    $('b-sql').textContent = sql(name, source.value, $('b-ver').value);
+  };
+
+  if (form) {
+    form.addEventListener('submit', e => e.preventDefault());
+    form.addEventListener('change', e => update(e.target.id));
+    update('');
+  }
+
+  for (const button of document.querySelectorAll('.copy')) {
+    button.addEventListener('click', async () => {
+      const pre = button.previousElementSibling;
+      try {
+        await navigator.clipboard.writeText(pre.textContent);
+        button.textContent = 'Copied';
+      } catch {
+        getSelection().selectAllChildren(pre);
+        button.textContent = 'Selected';
+      }
+      setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+    });
+  }
+}

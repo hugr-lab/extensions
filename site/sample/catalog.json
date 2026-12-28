@@ -1,0 +1,354 @@
+{
+ "sample": true,
+ "updated": "2026-12-28",
+ "duckdb": "v2.0.1",
+ "hosts": {
+  "stable": "extensions.hugr-lab.com",
+  "nightly": "extensions-nightly.hugr-lab.com"
+ },
+ "names": {
+  "stable": "hugr",
+  "nightly": "hugr_nightly"
+ },
+ "extensions": [
+  {
+   "name": "mssql",
+   "repo": "hugr-lab/mssql-extension",
+   "license": "MIT",
+   "description": "Connect DuckDB to Microsoft SQL Server, Azure SQL and Fabric over native TDS, with no ODBC or JDBC driver.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw"
+   ],
+   "stable": [
+    {
+     "version": "v0.3.0",
+     "date": "2026-10-20"
+    },
+    {
+     "version": "v0.2.5",
+     "date": "2026-09-08"
+    },
+    {
+     "version": "v0.2.4",
+     "date": "2026-08-17"
+    }
+   ],
+   "nightly": [
+    {
+     "version": "16778d555e",
+     "date": "2026-12-28"
+    }
+   ],
+   "community": {
+    "version": "0.3.0",
+    "downloads": 49941
+   },
+   "downloads": 1840,
+   "example": "ATTACH 'Server=localhost,1433;Database=master;User Id=sa;Password=...' AS ms (TYPE mssql);\nSELECT * FROM ms.dbo.orders LIMIT 5;",
+   "requires": [],
+   "note": "",
+   "docs": "https://hugr-lab.com/docs/mssql-extension/"
+  },
+  {
+   "name": "mssql_ducklake",
+   "repo": "hugr-lab/mssql-ducklake",
+   "license": "MIT",
+   "description": "DuckLake with its catalog in Microsoft SQL Server or Azure SQL.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw"
+   ],
+   "stable": [
+    {
+     "version": "v0.2.0",
+     "date": "2026-10-21"
+    },
+    {
+     "version": "v0.1.2",
+     "date": "2026-09-30"
+    },
+    {
+     "version": "v0.1.1",
+     "date": "2026-09-17"
+    }
+   ],
+   "nightly": [
+    {
+     "version": "8fe10a166e",
+     "date": "2026-10-29"
+    }
+   ],
+   "community": {
+    "version": "0.2.0",
+    "downloads": 927
+   },
+   "downloads": 212,
+   "example": "",
+   "requires": [
+    "mssql"
+   ],
+   "note": "Replaces the stock ducklake extension: the two cannot be loaded together.",
+   "docs": ""
+  },
+  {
+   "name": "tresor",
+   "repo": "hugr-lab/tresor",
+   "license": "MIT",
+   "description": "Your company login, your role's secrets: S3, Postgres, APIs and more from a secrets service.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw",
+    "windows_arm64"
+   ],
+   "stable": [
+    {
+     "version": "v0.3.2",
+     "date": "2026-12-22"
+    },
+    {
+     "version": "v0.3.1",
+     "date": "2026-12-19"
+    },
+    {
+     "version": "v0.3.0",
+     "date": "2026-12-10"
+    }
+   ],
+   "nightly": [
+    {
+     "version": "8f57c0563c",
+     "date": "2026-12-23"
+    }
+   ],
+   "community": {
+    "version": "0.3.2",
+    "downloads": 861
+   },
+   "downloads": 305,
+   "example": "ATTACH 'tresor:secrets.corp.example' AS corp;   -- log in once, with your company account\nFROM corp.secrets();                             -- the secrets your roles may use\nFROM 's3://lake/sales/*.parquet';                -- the right one is found by scope",
+   "requires": [],
+   "note": "",
+   "docs": ""
+  },
+  {
+   "name": "cpt",
+   "repo": "hugr-lab/duck-changepoint",
+   "license": "MIT",
+   "description": "Change point detection in SQL, offline (PELT, FPOP, binary segmentation, CROPS) and online.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw"
+   ],
+   "stable": [],
+   "nightly": [
+    {
+     "version": "31388c5562",
+     "date": "2026-12-27"
+    }
+   ],
+   "community": {
+    "version": "0.1.0",
+    "downloads": 800
+   },
+   "downloads": 96,
+   "example": "-- 1-based segment ends per sensor\nSELECT sensor_id, cpt_pelt(list(value ORDER BY ts), 'l2') AS segment_ends\nFROM readings\nGROUP BY sensor_id;",
+   "requires": [],
+   "note": "",
+   "docs": ""
+  },
+  {
+   "name": "emeans",
+   "repo": "hugr-lab/duck-emeans",
+   "license": "MIT",
+   "description": "e-means clustering in SQL, in memory or streamed from a query larger than memory.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw",
+    "osx_amd64",
+    "windows_arm64",
+    "linux_amd64_musl",
+    "linux_arm64_musl"
+   ],
+   "stable": [
+    {
+     "version": "v0.1.1",
+     "date": "2026-12-03"
+    },
+    {
+     "version": "v0.1.0",
+     "date": "2026-11-14"
+    }
+   ],
+   "nightly": [
+    {
+     "version": "6b8193e13c",
+     "date": "2026-12-27"
+    }
+   ],
+   "community": {
+    "version": "0.1.1",
+    "downloads": 797
+   },
+   "downloads": 88,
+   "example": "-- the nearest centroid of one vector, 1-based, and the squared distance to it\nSELECT emeans_assign([9, 9], [[0, 0], [10, 10]]);\n-- {'label': 2, 'sq_distance': 2.0}",
+   "requires": [],
+   "note": "",
+   "docs": ""
+  },
+  {
+   "name": "tsql",
+   "repo": "hugr-lab/duckdb-tsql",
+   "license": "BUSL-1.1",
+   "description": "T-SQL for DuckDB: a T-SQL dialect and a TDS server for SQL Server clients.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw"
+   ],
+   "stable": [],
+   "nightly": [
+    {
+     "version": "3154b99728",
+     "date": "2026-12-28"
+    }
+   ],
+   "community": null,
+   "downloads": 54,
+   "example": "TSQL 'SELECT TOP 2 ISNULL(NULL, i) AS v FROM range(5) t(i) ORDER BY v DESC';",
+   "requires": [],
+   "note": "",
+   "docs": "https://hugr-lab.github.io/duckdb-tsql/"
+  },
+  {
+   "name": "acl",
+   "repo": "hugr-lab/duckdb-acl",
+   "license": "MIT and BUSL-1.1",
+   "description": "Role and token scoped access control for DuckDB: row filters, column masks and virtual objects.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw"
+   ],
+   "stable": [],
+   "nightly": [
+    {
+     "version": "4b36be3f75",
+     "date": "2026-12-28"
+    }
+   ],
+   "community": null,
+   "downloads": 71,
+   "example": "ACL ROLE 'analyst' SELECT id, amount FROM orders;",
+   "requires": [],
+   "note": "acl is MIT. The T-SQL dialect and TDS server built into it are BUSL-1.1.",
+   "docs": ""
+  },
+  {
+   "name": "acl_otel",
+   "repo": "hugr-lab/acl-otel",
+   "license": "BUSL-1.1",
+   "description": "OpenTelemetry logs, metrics and traces for the audit events of acl.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64",
+    "osx_arm64",
+    "windows_amd64",
+    "windows_amd64_mingw"
+   ],
+   "stable": [],
+   "nightly": [
+    {
+     "version": "ae04eb4327",
+     "date": "2026-12-22"
+    }
+   ],
+   "community": null,
+   "downloads": 23,
+   "example": "SET GLOBAL acl_otel_endpoint = 'http://otel-collector:4318';\nSELECT acl_otel_status();",
+   "requires": [
+    "acl"
+   ],
+   "note": "",
+   "docs": ""
+  },
+  {
+   "name": "xmla",
+   "repo": "hugr-lab/xmla-extention",
+   "license": "Apache-2.0",
+   "description": "Query SQL Server Analysis Services over native XMLA from Linux.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64"
+   ],
+   "stable": [],
+   "nightly": [
+    {
+     "version": "8d34502665",
+     "date": "2026-12-17"
+    }
+   ],
+   "community": null,
+   "downloads": 19,
+   "example": "CREATE SECRET ssas (TYPE xmla, MECHANISM 'ntlm', USER 'reader', PASSWORD '...');\nATTACH 'host=ssas-host port=2383 secret=ssas' AS aw (TYPE xmla);\nSELECT * FROM aw.\"Adventure Works\".DimProduct LIMIT 10;",
+   "requires": [],
+   "note": "",
+   "docs": ""
+  },
+  {
+   "name": "hugr_node",
+   "repo": "hugr-lab/hugr-node",
+   "license": "BUSL-1.1",
+   "description": "The hugr platform's node agent: cluster profile, node groups, drift and fleet operations.",
+   "platforms": [
+    "linux_amd64",
+    "linux_arm64"
+   ],
+   "stable": [
+    {
+     "version": "v0.6.21",
+     "date": "2026-12-28"
+    },
+    {
+     "version": "v0.6.20",
+     "date": "2026-12-27"
+    },
+    {
+     "version": "v0.6.19",
+     "date": "2026-12-26"
+    }
+   ],
+   "nightly": [
+    {
+     "version": "6ba080c134",
+     "date": "2026-12-28"
+    }
+   ],
+   "community": null,
+   "downloads": 140,
+   "example": "",
+   "requires": [],
+   "note": "Usually installed by the hugr platform, not by hand.",
+   "docs": ""
+  }
+ ]
+}

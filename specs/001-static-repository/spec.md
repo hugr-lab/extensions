@@ -7,7 +7,7 @@
 ## Summary
 
 hugr-lab's DuckDB extensions are served from two static repositories in Cloudflare R2, signed with hugr-lab's own keys and
-described by a generated site. DuckDB 2.0.1 installs from them without `-unsigned` and without changing a setting.
+described by a generated site. DuckDB 2.0 installs from them without `-unsigned`.
 
 ## Decisions
 
@@ -22,14 +22,20 @@ described by a generated site. DuckDB 2.0.1 installs from them without `-unsigne
 ## What a user types
 
 ```sql
-CREATE EXTENSION REPOSITORY extensions.hugr-lab.com;
-INSTALL mssql FROM extensions.hugr-lab.com;
-INSTALL mssql FROM extensions.hugr-lab.com VERSION 'v0.3.0';
-LOAD mssql FROM extensions.hugr-lab.com;
+-- once on each machine
+SET allow_extension_repositories = 'allowed';
+CREATE EXTENSION REPOSITORY hugr WITH PREFIX 'https://extensions.hugr-lab.com/stable';
+
+INSTALL mssql FROM hugr;
+INSTALL mssql FROM hugr VERSION 'v0.3.0';
+LOAD mssql FROM hugr;
 ```
 
-- DuckDB 2.0.1 or later. DuckDB 2.0.0 has no form by host: it needs `SET allow_extension_repositories = 'allowed'` and
-  `WITH PREFIX`.
+- The short names are `hugr` and `hugr_nightly` (owner, 2026-12-28): a host repeated in every statement reads badly.
+- The `SET` is needed only to create the repository. Later sessions install and load without it, and both repositories
+  work side by side. Checked on 2.0.1.
+- DuckDB 2.0.1 also takes `CREATE EXTENSION REPOSITORY extensions.hugr-lab.com`, without the `SET`; the host is then the
+  name. The site mentions it as the second way.
 - The version is quoted: `VERSION v0.3.0` is a parser error. Checked on 2.0.1.
 - `LOAD mssql` without `FROM` does not find an extension installed from here. Checked on 2.0.1.
 
@@ -84,6 +90,8 @@ Open: whether `GITHUB_TOKEN` may read the artifacts of our other public reposito
 
 - An entry comes from the extension's `description.yml`, in the community repository's format. Versions, dates and
   platforms come from the published files, because a `description.yml` on `main` can be older than the last release.
+- The install command is chosen by repository name: `hugr`, `hugr_nightly` or `community`. How to add ours is folded
+  under it.
 - Each entry shows our versions and the community one, which may lag behind.
 - Community downloads: `community-extensions.duckdb.org/downloads-last-week.json`.
 - Ours: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
