@@ -75,7 +75,7 @@
    "name": "tsql",
    "repo": "hugr-lab/duckdb-tsql",
    "license": "BUSL-1.1",
-   "description": "T-SQL for DuckDB: a T-SQL dialect and a TDS server for SQL Server clients.",
+   "description": "Query and write your data lake from SQL Server, with DuckDB as a linked server. And write T-SQL in DuckDB.",
    "example": "TSQL 'SELECT TOP 2 ISNULL(NULL, i) AS v FROM range(5) t(i) ORDER BY v DESC';",
    "requires": [],
    "note": "",

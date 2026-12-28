@@ -8,6 +8,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -90,6 +91,25 @@ def code(text, ident=""):
             '<button class="copy" type="button">Copy</button></div>')
 
 
+def story(name, root):
+    """What pages/<name>.html tells about an extension: our own HTML, with <sql> for code and asset: for a picture."""
+    path = os.path.join(HERE, "pages", name + ".html")
+    if not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    text = re.sub(r"<sql>(.*?)</sql>", lambda m: code(html.unescape(m[1])), text, flags=re.S)
+    return re.sub(r'"asset:([^"]+)"', lambda m: f'"{asset(m[1], root)}"', text)
+
+
+def card(name):
+    """The picture a shared link shows: assets/<name>-card.png, or that of hugr-lab.com."""
+    own = f"{name}-card.png"
+    if name and os.path.isfile(os.path.join(HERE, "assets", own)):
+        return asset(own, SITE)
+    return "https://hugr-lab.com/assets/img/social-card.png"
+
+
 def pick(ident, label, value, options):
     """A word of the sentence: large text with the native select laid over it, so its menu keeps a normal size."""
     return (f'<span class="pick"><span aria-hidden="true">{esc(value)}</span>'
@@ -150,7 +170,7 @@ def page(cat, title, description, body, path):
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(description)}">
 <meta property="og:url" content="{SITE}{path}">
-<meta property="og:image" content="https://hugr-lab.com/assets/img/social-card.png">
+<meta property="og:image" content="{card(path.strip('/'))}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}assets/favicon.svg">
 <link rel="stylesheet" href="/assets/site.css">
@@ -282,6 +302,7 @@ def detail(cat, ext):
 <h1>{name}{'' if ext['stable'] or ext['community'] else ' ' + SOON}</h1><p class="lead">{esc(ext['description'])}</p>
 {install}
 </div></section>
+{story(ext["name"], "../")}
 <section class="in split"><div>
 {note}{example}
 {table}
