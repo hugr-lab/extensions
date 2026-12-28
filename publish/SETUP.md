@@ -1,0 +1,89 @@
+# Setting up a channel
+
+Done once by the owner for `nightly`, and later again for `stable`. Everything below is for nightly; for stable, set
+`CH=stable HOST=extensions.hugr-lab.com`. Run it in the root of this repository, in one shell. The account ID and the
+zone ID are on the overview page of hugr-lab.com in the Cloudflare dashboard.
+
+```bash
+CH=nightly HOST=extensions-nightly.hugr-lab.com
+ACCOUNT=put-the-account-id-here ZONE=put-the-zone-id-here
+BUCKET=hugr-extensions-$CH REPO=hugr-lab/extensions
+```
+
+## 1. Bucket and address
+
+The jurisdiction cannot be changed later. The last command prints 404 once the address is active.
+
+```bash
+npx wrangler login
+npx wrangler r2 bucket create $BUCKET --jurisdiction eu
+npx wrangler r2 bucket domain add $BUCKET --domain $HOST --zone-id $ZONE --min-tls 1.2 --jurisdiction eu
+curl -s -o /dev/null -w '%{http_code}\n' https://$HOST/index.json
+```
+
+## 2. Access to the bucket
+
+Cloudflare dashboard, R2, Manage API tokens, Create Account API token: permission **Object Read & Write**, applied to
+this bucket only. Keep the page open for step 4.
+
+## 3. Keys
+
+Two pairs: one signs, the spare waits. DuckDB stores both public keys when a user adds the repository, so the spare can
+take over without the user doing anything.
+
+```bash
+KEYS=$(mktemp -d) && mkdir -p publish/keys/$CH
+for k in current spare; do
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $KEYS/$k.key
+  openssl pkey -in $KEYS/$k.key -pubout -out publish/keys/$CH/$k.pem
+done
+echo $KEYS
+```
+
+Put **both** private keys in a password manager. The spare goes nowhere else: not to GitHub, not to a chat. The public
+halves in `publish/keys/` are committed with a pull request.
+
+## 4. GitHub
+
+The environment holds the secrets and opens them to workflows on `main` only. `gh secret set` without a value asks for it.
+
+```bash
+gh api -X PUT repos/$REPO/environments/$CH --input - <<< \
+  '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+gh api -X POST repos/$REPO/environments/$CH/deployment-branch-policies -f name=main -f type=branch
+gh secret set SIGNING_KEY -R $REPO --env $CH < $KEYS/current.key
+gh secret set R2_ACCESS_KEY_ID -R $REPO --env $CH
+gh secret set R2_SECRET_ACCESS_KEY -R $REPO --env $CH
+gh variable set R2_BUCKET -R $REPO --env $CH --body $BUCKET
+gh variable set R2_ENDPOINT -R $REPO --env $CH --body https://$ACCOUNT.eu.r2.cloudflarestorage.com
+```
+
+Once both private keys are in the password manager: `rm -r $KEYS`.
+
+Whoever can push to `main` can use the key, so keep that list short.
+
+## 5. First publication
+
+After the public keys are merged (for stable, start with `only=tresor`):
+
+```bash
+gh workflow run publish.yml -R $REPO -f channel=$CH -f only=tsql
+gh run watch -R $REPO
+```
+
+Then try it on your own machine, and switch the schedule on:
+
+```bash
+publish/install_check.sh duckdb https://$HOST/$CH tsql $(curl -s https://$HOST/index.json | jq -r '.extensions.tsql[0].version')
+gh variable set PUBLISH -R $REPO --body "nightly"
+```
+
+With both channels running, `PUBLISH` is `nightly stable`.
+
+## If a key leaks
+
+1. Make a new pair. In `publish/keys/<channel>`, the old spare becomes `current.pem` and the new public key `spare.pem`.
+2. Set `SIGNING_KEY` to the old spare's private key and publish. Users who added the repository before trust it already.
+3. They also go on trusting the leaked key until they run `CREATE OR REPLACE EXTENSION REPOSITORY`, so tell them to.
+
+Files signed with the leaked key have to be signed again with the new one. There is no command for that yet.

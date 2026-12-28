@@ -8,6 +8,6 @@
     {"name": "emeans", "repo": "hugr-lab/duck-emeans", "workflow": "MainDistributionPipeline.yml"},
     {"name": "acl", "repo": "hugr-lab/duckdb-acl", "workflow": "distribution.yml"},
     {"name": "acl_otel", "repo": "hugr-lab/acl-otel", "workflow": "distribution.yml"},
-    {"name": "hugr_node", "repo": "hugr-lab/hugr-node", "workflow": "distribution.yml"}
+    {"name": "hugr_node", "repo": "hugr-lab/hugr-node", "workflow": "distribution.yml", "soon": true}
   ]
 }

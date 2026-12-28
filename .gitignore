@@ -2,8 +2,9 @@
 __pycache__/
 *.pyc
 /dist/
-# never a key
+# never a private key
 *.pem
 *.key
+!/publish/keys/*/*.pem
 # local design notes
 /design/

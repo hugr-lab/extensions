@@ -1,0 +1,131 @@
+name: Publish
+
+# Publishes new builds of the extensions: nightly once a day, stable every hour, after a release.
+# The schedule works for the channels named in the repository variable PUBLISH, such as "nightly stable".
+# By hand it works for any channel. See publish/SETUP.md.
+on:
+  schedule:
+    - cron: "23 3 * * *" # nightly
+    - cron: "47 * * * *" # stable
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        options: [nightly, stable]
+      only:
+        description: One extension, or empty for all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.channel || (github.event.schedule == '23 3 * * *' && 'nightly' || 'stable') }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    name: Fetch and check
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      contains(vars.PUBLISH, github.event.schedule == '23 3 * * *' && 'nightly' || 'stable'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      channel: ${{ steps.channel.outputs.channel }}
+      builds: ${{ steps.builds.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: channel
+        env:
+          CHANNEL: ${{ inputs.channel || (github.event.schedule == '23 3 * * *' && 'nightly' || 'stable') }}
+        run: echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+      - name: Fetch what is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.channel.outputs.channel }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          host=$(python3 -c "import sys; sys.path.insert(0, 'publish'); import upload; print(upload.HOSTS['$CHANNEL'])")
+          code=$(curl -sS --retry 3 -o published.json -w '%{http_code}' "https://$host/index.json")
+          case $code in
+            200) published=(--published published.json) ;;
+            404) published=() ;; # nothing is published yet
+            *) echo "::error::https://$host/index.json answers $code"; exit 1 ;;
+          esac
+          python3 publish/publish.py fetch --channel "$CHANNEL" --out builds ${ONLY:+--only "$ONLY"} "${published[@]}"
+      # A refused extension fails this job, but does not hold back the others.
+      - id: builds
+        if: ${{ !cancelled() }}
+        run: if ls builds/*/build.json; then echo "builds=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: ${{ !cancelled() && steps.builds.outputs.builds }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: builds
+          path: builds
+          retention-days: 1
+
+  # The only job that sees the keys. It runs no code of the extensions.
+  publish:
+    name: Sign and upload
+    needs: fetch
+    if: ${{ !cancelled() && needs.fetch.outputs.builds }}
+    environment: ${{ needs.fetch.outputs.channel }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CHANNEL: ${{ needs.fetch.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: builds
+          path: builds
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          key="$RUNNER_TEMP/signing.pem"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$SIGNING_KEY" > "$key")
+          python3 publish/publish.py sign --channel "$CHANNEL" --builds builds --key "$key" --out site
+      - run: python3 publish/publish.py verify --channel "$CHANNEL" --folder site --key "publish/keys/$CHANNEL/current.pem"
+      - name: Upload
+        env:
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          AWS_ENDPOINT_URL: ${{ vars.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 publish/upload.py upload --channel "$CHANNEL" --folder site --builds builds
+      - name: Compare with the public address
+        run: python3 publish/upload.py live --channel "$CHANNEL" --folder site
+
+  install:
+    name: Install with DuckDB
+    needs: [fetch, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHANNEL: ${{ needs.fetch.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: builds
+          path: builds
+      - run: publish/get_duckdb.sh cli
+      - name: Install each extension
+        run: |
+          host=$(python3 -c "import sys; sys.path.insert(0, 'publish'); import upload; print(upload.HOSTS['$CHANNEL'])")
+          failed=0
+          for build in builds/*/build.json; do
+            publish/install_check.sh cli/duckdb "https://$host/$CHANNEL" \
+              "$(jq -r .name "$build")" "$(jq -r .version "$build")" || failed=1
+          done
+          exit $failed
