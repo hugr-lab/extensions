@@ -26,10 +26,10 @@ ACL ROLE "analyst"
 <li><b>Rows and columns by role.</b> Row filters, masks and hidden columns, for reads and for writes.</li>
 <li><b>Your company login.</b> Tokens of your OpenID Connect provider are checked by acl, and roles come from their
 claims.</li>
-<li><b>Clients connect directly.</b> Through Arrow Flight SQL, for example DBeaver, Power BI and Python, or from another
-DuckDB.</li>
-<li><b>Functions are controlled too.</b> Reading files, listing the environment and changing settings need a grant of
-their own.</li>
+<li><b>Clients connect directly.</b> Through Arrow Flight SQL, for example DBeaver and Python. Another DuckDB can
+connect too, once you open the quack door.</li>
+<li><b>Functions are controlled too.</b> Reading files, environment variables and settings needs a grant of its own, and
+people cannot change the server's settings.</li>
 </ul>
 <h2>Set it up</h2>
 <div class="steps">
@@ -57,7 +57,8 @@ SELECT acl_flight_serve('grpc+tls://0.0.0.0:31337',
 <ul class="facts">
 <li>There is no release yet: what you install is the latest build of <code>main</code>, and it may change.</li>
 <li>The rules hold for those who connect through acl or through a gateway of yours that puts <code>ACL</code> in front of
-each statement. Who can open DuckDB itself is not limited by them.</li>
+each statement. The gateway must check who the user is, and must not pass on a prefix the user wrote. Who can open DuckDB
+itself is not limited by them.</li>
 <li>To send its audit to your monitoring, add <a href="https://hugr-lab.com/extensions/acl_otel/">acl_otel</a>.</li>
 </ul>
 </section>
