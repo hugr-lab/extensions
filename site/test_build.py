@@ -280,6 +280,11 @@ class Texts(unittest.TestCase):
             check.preview(self.folder, out, "tresor")
             with open(os.path.join(out, "tresor", "index.html"), encoding="utf-8") as f:
                 self.assertIn("Hello", f.read())
+            self.assertEqual(build.release(extension(CATALOG, "emeans")), None)
+            self.put("nightly.md", "Something new")
+            check.preview(self.folder, out, "emeans")
+            with open(os.path.join(out, "emeans", "index.html"), encoding="utf-8") as f:
+                self.assertRegex(f.read(), "(?s)New in nightly.*Something new")
 
 
 class Versions(unittest.TestCase):
