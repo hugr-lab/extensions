@@ -83,6 +83,8 @@ looks for new finished builds.
    Every release is published, also two within an hour or a fix of an earlier version. A plain `INSTALL` gives the
    highest one, whenever it was made. A run fails if the highest release or the newest candidate has no usable build; an
    earlier one without it is only reported.
+   A release that was built for an earlier DuckDB is built again from its tag by `rebuild.yml` of this repository, with
+   the settings the community repository uses. `sources.json` pins its commit.
 2. **Check**, without secrets: the footer's name, platform, DuckDB version and extension version. In stable the version
    equals the tag; in nightly it is the commit, or the tag of that commit. DuckDB does not compare
    a path's version with the footer's, so this check is the only one.

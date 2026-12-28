@@ -165,6 +165,34 @@ class Fetch(unittest.TestCase):
             self.assertEqual(build is not None, new, (run, duckdb))
 
 
+class Rebuild(unittest.TestCase):
+    source = {**SOURCE, "rebuild": {"v0.3.0": COMMIT}}
+    found = {"id": 9, "run_number": 3, "event": "workflow_dispatch", "conclusion": "success", "head_branch": "main",
+           "head_sha": "e" * 40, "path": ".github/workflows/rebuild.yml", "display_title": "Rebuild demo v0.3.0"}
+
+    def test_a_listed_release_comes_from_the_rebuild(self):
+        got = publish.select(self.source, "stable", "v0.3.0", api([{**self.found, "id": 8, "run_number": 2}, self.found]))
+        self.assertEqual((got["id"], got["commit"], got["builder"]), (9, COMMIT, "hugr-lab/extensions"))
+
+    def test_only_a_finished_rebuild_of_that_release(self):
+        for change in ({"display_title": "Rebuild demo v0.3.1"}, {"display_title": "Rebuild other v0.3.0"},
+                       {"head_branch": "feature"}, {"event": "push"}, {"conclusion": "failure"},
+                       {"path": ".github/workflows/site.yml"}):
+            with self.assertRaises(publish.Refused, msg=change):
+                publish.select(self.source, "stable", "v0.3.0", api([{**self.found, **change}]))
+
+    def test_a_tag_on_another_commit_is_refused(self):
+        with self.assertRaisesRegex(publish.Refused, "not the commit"):
+            publish.select({**SOURCE, "rebuild": {"v0.3.0": "f" * 40}}, "stable", "v0.3.0", api([self.found]))
+
+    def test_an_extension_without_a_workflow_has_no_nightly(self):
+        source = {"name": "demo", "repo": "hugr-lab/demo"}
+        self.assertEqual(publish.refs(source, "nightly"), {})
+        with self.assertRaisesRegex(publish.Refused, "no workflow"):
+            publish.select(source, "stable", "v0.4.0", api([RUN]))
+        self.assertEqual(publish.refs({**source, "release_workflow": "distribution.yml"}, "nightly"), {})
+
+
 class Leads(unittest.TestCase):
     def leads(self, version, *others, channel="stable"):
         builds = [{"version": v, "duckdb": "v2.0.1"} for v in (version, *others)]

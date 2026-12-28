@@ -30,6 +30,7 @@ FOOTER = 512
 CHUNK = 1 << 20
 PLATFORM = re.compile(r"(linux|osx|windows)_[a-z0-9_]+")  # wasm is signed in another way
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?")  # with a hyphen it is a release candidate
+BUILDER, REBUILD = "hugr-lab/extensions", "rebuild.yml"  # builds a release again for another DuckDB
 COMMIT = re.compile(r"[0-9a-f]{7,40}")
 
 
@@ -101,7 +102,7 @@ def gh(path):
 
 def workflow(source, channel):
     """The workflow whose builds are published; a repository may build its releases with another one."""
-    return source.get("release_workflow", source["workflow"]) if channel == "stable" else source["workflow"]
+    return (channel == "stable" and source.get("release_workflow")) or source.get("workflow")
 
 
 def publishable(run, source, file, ref, commit=None):
@@ -126,7 +127,7 @@ def refs(source, channel, api=gh):
     """What to publish, {ref: whether it has to work}: main, or every release and the candidates of later versions.
     Only the highest release and the newest candidate have to: an earlier one may stay without a build for good."""
     if channel == "nightly":
-        return {"main": True}
+        return {"main": True} if workflow(source, channel) else {}
     listed = [r for r in json.loads(api(f"repos/{source['repo']}/releases?per_page=100"))
               if not r["draft"] and TAG.fullmatch(r["tag_name"])
               and numbers(r["tag_name"]) >= numbers(source.get("first", "v0.0.0"))]
@@ -137,9 +138,27 @@ def refs(source, channel, api=gh):
     return {ref: ref in (released[:1] + candidates[:1]) for ref in released + candidates}
 
 
+def rebuilt(source, tag, api=gh):
+    """The newest run of rebuild.yml for a release. It is started by hand on main, so only by who may publish anyway."""
+    if tagged(source["repo"], tag, api) != source["rebuild"][tag]:
+        raise Refused(f"{tag} is not the commit in sources.json")
+    runs = json.loads(api(f"repos/{BUILDER}/actions/workflows/{REBUILD}/runs"
+                          "?branch=main&event=workflow_dispatch&status=success&per_page=100"))["workflow_runs"]
+    runs = [run for run in runs if run["display_title"] == f"Rebuild {source['name']} {tag}"
+            and run["head_branch"] == "main" and run["event"] == "workflow_dispatch" and run["conclusion"] == "success"
+            and run["path"].split("@")[0] == f".github/workflows/{REBUILD}"]
+    if not runs:
+        raise Refused(f"no finished rebuild of {tag}")
+    return {**max(runs, key=lambda run: run["run_number"]), "commit": source["rebuild"][tag], "builder": BUILDER}
+
+
 def select(source, channel, ref, api=gh):
-    """The newest run of a ref."""
+    """The newest run of a ref, the commit it built and the repository it ran in."""
+    if channel == "stable" and ref in source.get("rebuild", {}):
+        return rebuilt(source, ref, api)
     repo, file, commit = source["repo"], workflow(source, channel), None
+    if not file:
+        raise Refused(f"sources.json names no workflow for {ref}")
     if ref != "main":
         commit = tagged(repo, ref, api)
     runs = json.loads(api(f"repos/{repo}/actions/workflows/{file}/runs"
@@ -147,7 +166,8 @@ def select(source, channel, ref, api=gh):
     runs = [run for run in runs if publishable(run, source, file, ref, commit)]
     if not runs:
         raise Refused(f"no finished build of {ref} by {file}")
-    return max(runs, key=lambda run: run["run_number"])
+    run = max(runs, key=lambda run: run["run_number"])
+    return {**run, "commit": run["head_sha"], "builder": repo}
 
 
 def binary(archive, name):
@@ -191,7 +211,7 @@ def fetch(source, channel, ref, duckdb, out, published=()):
     if channel == "nightly" and any(run["id"] < build["run"] or run["id"] == build["run"] and build["duckdb"] == duckdb
                                     for build in published):
         return None  # already there, or older than what is
-    name, repo, folder = source["name"], source["repo"], os.path.join(out, source["name"], ref)
+    name, repo, commit, folder = source["name"], run["builder"], run["commit"], os.path.join(out, source["name"], ref)
     listed = json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100"))["artifacts"]
     wanted = native(listed, name, duckdb)
 
@@ -206,11 +226,12 @@ def fetch(source, channel, ref, duckdb, out, published=()):
     if len(versions) != 1:
         raise Refused(f"several versions in one run: {sorted(versions)}")
     version = versions.pop()
-    if ref == "main" and TAG.fullmatch(version) and tagged(repo, version) == run["head_sha"]:
+    if ref == "main" and TAG.fullmatch(version) and tagged(source["repo"], version) == commit:
         ref = version  # a build of main made after the commit got its tag carries the tag
-    belongs(version, ref, run["head_sha"])
-    build = {"name": name, "version": version, "ref": ref, "commit": run["head_sha"], "run": run["id"],
-             "date": run["created_at"][:10], "duckdb": duckdb, "platforms": sorted(wanted)}
+    belongs(version, ref, commit)
+    build = {"name": name, "version": version, "ref": ref, "commit": commit, "run": run["id"],
+             "date": run["created_at"][:10], "duckdb": duckdb, "platforms": sorted(wanted),
+             "requires": source.get("requires", [])}
     return build
 
 
@@ -281,13 +302,25 @@ def cmd_fetch(args):
         for ref, build in found:
             build["current"] = leads(args.channel, build, there + [other for _, other in found])
             write(os.path.join(args.out, name, ref, "build.json"), json.dumps(build, indent=1).encode())
-        return lines or [f"{name}: no release yet"], good
+        return lines or [f"{name}: nothing for {args.channel} yet"], good
 
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         results = list(pool.map(attempt, sources))
     for lines, _ in results:
         print("\n".join(lines))
     return not all(good for _, good in results)
+
+
+def cmd_rebuild(args):
+    """The inputs of rebuild.yml for a release listed under "rebuild", one line each."""
+    with open(os.path.join(HERE, "sources.json"), encoding="utf-8") as f:
+        config = json.load(f)
+    source = next((s for s in config["extensions"] if s["name"] == args.name), {})
+    commit = source.get("rebuild", {}).get(args.tag)
+    if not commit or tagged(source["repo"], args.tag) != commit:
+        raise Refused(f"sources.json does not list {args.name} {args.tag} for a rebuild, or with another commit")
+    build = {"repo": source["repo"], "duckdb": config["duckdb"], **source.get("build", {})}
+    print("\n".join(f"{key}={value}" for key, value in build.items()))
 
 
 def cmd_sign(args):
@@ -341,6 +374,10 @@ def main():
         if name == "fetch":
             command.add_argument("--only")
             command.add_argument("--published")
+    command = commands.add_parser("rebuild")
+    command.set_defaults(run=cmd_rebuild)
+    command.add_argument("name")
+    command.add_argument("tag")
     args = parser.parse_args()
     try:
         raise SystemExit(1 if args.run(args) else 0)

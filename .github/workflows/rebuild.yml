@@ -1,0 +1,60 @@
+name: Rebuild
+run-name: Rebuild ${{ inputs.name }} ${{ inputs.tag }}
+
+# Builds a release again for the DuckDB in publish/sources.json, from the commit pinned there under "rebuild".
+# publish.py finds the run by its title.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        required: true
+      tag:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  settings:
+    name: Settings
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      repo: ${{ steps.read.outputs.repo }}
+      duckdb: ${{ steps.read.outputs.duckdb }}
+      exclude_archs: ${{ steps.read.outputs.exclude_archs }}
+      opt_in_archs: ${{ steps.read.outputs.opt_in_archs }}
+      extra_toolchains: ${{ steps.read.outputs.extra_toolchains }}
+      vcpkg_commit: ${{ steps.read.outputs.vcpkg_commit }}
+      skip_tests: ${{ steps.read.outputs.skip_tests }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ inputs.name }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 publish/publish.py rebuild "$NAME" "$TAG" > settings
+          tee -a "$GITHUB_OUTPUT" < settings
+
+  build:
+    name: Build
+    needs: settings
+    uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
+    with:
+      extension_name: ${{ inputs.name }}
+      override_repository: ${{ needs.settings.outputs.repo }}
+      override_ref: refs/tags/${{ inputs.tag }}
+      duckdb_version: ${{ needs.settings.outputs.duckdb }}
+      ci_tools_version: v2.0-cyanoptera
+      exclude_archs: ${{ needs.settings.outputs.exclude_archs }}
+      opt_in_archs: ${{ needs.settings.outputs.opt_in_archs }}
+      extra_toolchains: ${{ needs.settings.outputs.extra_toolchains }}
+      # an empty value would replace the default
+      vcpkg_commit: ${{ needs.settings.outputs.vcpkg_commit || 'cd61e1e26a038e82d6550a3ebbe0fbbfe7da78e3' }}
+      skip_tests: ${{ needs.settings.outputs.skip_tests == 'true' }}
+      save_cache: false
