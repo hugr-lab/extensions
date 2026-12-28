@@ -59,8 +59,8 @@ One bucket per host. `<ch>` is `stable` or `nightly`.
 
 ## Publication
 
-`sources.yml` lists each extension: repository, workflow, name, path of `description.yml`, channels. A workflow runs on a
-schedule and by hand, and looks for new finished builds.
+`publish/sources.json` lists each extension: name, repository, workflow, and the workflow of its releases if it is another
+one. A workflow runs on a schedule and by hand, and looks for new finished builds.
 
 1. **Select.** A run counts only if its event is `push`, its head repository is the extension's own and not a fork, its
    workflow is the listed one, and its ref is `main` (nightly) or a tag `v*` with a published GitHub release (stable).
@@ -73,8 +73,8 @@ schedule and by hand, and looks for new finished builds.
 
 One publication per channel at a time. Running it again changes nothing.
 
-Open: whether `GITHUB_TOKEN` may read the artifacts of our other public repositories. If not, a GitHub App with
-`actions: read` does.
+The workflow's own `GITHUB_TOKEN`, with `contents: read` alone, reads the builds of our other public repositories. Checked
+by the rehearsal workflow on 2026-12-28.
 
 ## Keys
 
