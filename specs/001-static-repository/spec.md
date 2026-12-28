@@ -82,8 +82,8 @@ by the rehearsal workflow on 2026-12-28.
 - RSA-2048, one pair for stable and another for nightly. The private key is a secret of the environment `stable` or
   `nightly` of this repository, open to `main` only.
 - Not an organization secret: one repository signs, so nobody else needs to read it.
-- Each channel has a spare key, kept offline by the owner, whose public half is listed from the first day. DuckDB pins the
-  keys at `CREATE EXTENSION REPOSITORY` and reads them again only at `CREATE OR REPLACE`.
+- Each channel has a spare key, kept by the owner in an encrypted backup, whose public half is listed from the
+  first day. DuckDB pins the keys at `CREATE EXTENSION REPOSITORY` and reads them again only at `CREATE OR REPLACE`.
 - The right to create a tag `v*` in an extension's repository is the right to publish to stable. Rulesets in the
   extensions' repositories name who may create such tags; nobody may move or delete one.
 
