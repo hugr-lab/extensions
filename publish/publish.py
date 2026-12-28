@@ -12,6 +12,7 @@
 Only `sign` reads the private key. Python's standard library, gh and openssl."""
 import argparse
 import concurrent.futures
+import glob
 import gzip
 import hashlib
 import io
@@ -28,7 +29,7 @@ SIGNATURE = 256
 FOOTER = 512
 CHUNK = 1 << 20
 PLATFORM = re.compile(r"(linux|osx|windows)_[a-z0-9_]+")  # wasm is signed in another way
-TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?")  # with a hyphen it is a release candidate
 COMMIT = re.compile(r"[0-9a-f]{7,40}")
 
 
@@ -117,22 +118,36 @@ def tagged(repo, tag, api=gh):
     return json.loads(api(f"repos/{repo}/commits/refs/tags/{tag}"))["sha"]
 
 
-def select(source, channel, api=gh):
-    """The newest run to publish and its ref; None while an extension has no release."""
-    repo, file, ref, commit = source["repo"], workflow(source, channel), "main", None
-    if channel == "stable":
-        releases = [r for r in json.loads(api(f"repos/{repo}/releases?per_page=30"))
-                    if not r["draft"] and not r["prerelease"] and TAG.fullmatch(r["tag_name"])]
-        if not releases:
-            return None
-        ref = max(releases, key=lambda r: [int(n) for n in r["tag_name"][1:].split(".")])["tag_name"]
+def numbers(tag):
+    return [int(n) for n in tag[1:].split("-")[0].split(".")]
+
+
+def refs(source, channel, api=gh):
+    """What to publish: main, or the highest release and the newest release candidate of a later version."""
+    if channel == "nightly":
+        return ["main"]
+    listed = [r for r in json.loads(api(f"repos/{source['repo']}/releases?per_page=30"))
+              if not r["draft"] and TAG.fullmatch(r["tag_name"])
+              and numbers(r["tag_name"]) >= numbers(source.get("first", "v0.0.0"))]
+    released = max((r["tag_name"] for r in listed if "-" not in r["tag_name"] and not r["prerelease"]),
+                   key=numbers, default=None)
+    candidates = [r for r in listed if "-" in r["tag_name"]
+                  and (released is None or numbers(r["tag_name"]) > numbers(released))]
+    newest = max(candidates, key=lambda r: r["published_at"], default=None)
+    return [ref for ref in (released, newest and newest["tag_name"]) if ref]
+
+
+def select(source, channel, ref, api=gh):
+    """The newest run of a ref."""
+    repo, file, commit = source["repo"], workflow(source, channel), None
+    if ref != "main":
         commit = tagged(repo, ref, api)
     runs = json.loads(api(f"repos/{repo}/actions/workflows/{file}/runs"
                           f"?branch={ref}&event=push&status=success&per_page=30"))["workflow_runs"]
     runs = [run for run in runs if publishable(run, source, file, ref, commit)]
     if not runs:
         raise Refused(f"no finished build of {ref} by {file}")
-    return max(runs, key=lambda run: run["run_number"]), ref
+    return max(runs, key=lambda run: run["run_number"])
 
 
 def binary(archive, name):
@@ -155,23 +170,31 @@ def native(artifacts, name, duckdb):
     return {platform: a["id"] for platform, a in found.items()}
 
 
-def fetch(source, channel, duckdb, out, published=()):
-    chosen = select(source, channel)
-    if not chosen:
+def candidate(channel, version):
+    """In stable a release candidate is installed by its version only, and never becomes the current build."""
+    return channel == "stable" and "-" in version
+
+
+def outdated(channel, version, run, published):
+    """An older build does not take the place of a newer one of its kind."""
+    kind = candidate(channel, version)
+    return any(run < build["run"] for build in published if candidate(channel, build["version"]) == kind)
+
+
+def fetch(source, channel, ref, duckdb, out, published=()):
+    run = select(source, channel, ref)
+    if outdated(channel, ref, run["id"], published):
         return None
-    run, ref = chosen
-    if published and run["id"] < published[0]["run"]:
-        return None  # an older build does not take the place of a newer one
     if any(build["run"] == run["id"] and build["duckdb"] == duckdb for build in published):
         return None
-    name, repo = source["name"], source["repo"]
+    name, repo, folder = source["name"], source["repo"], os.path.join(out, source["name"], ref)
     listed = json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/artifacts?per_page=100"))["artifacts"]
     wanted = native(listed, name, duckdb)
 
     def download(platform):
         data = binary(gh(f"repos/{repo}/actions/artifacts/{wanted[platform]}/zip"), name)
         version = check(data, platform, duckdb)
-        write(os.path.join(out, name, platform + SUFFIX), data)
+        write(os.path.join(folder, platform + SUFFIX), data)
         return version
 
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -184,7 +207,7 @@ def fetch(source, channel, duckdb, out, published=()):
     belongs(version, ref, run["head_sha"])
     build = {"name": name, "version": version, "ref": ref, "commit": run["head_sha"], "run": run["id"],
              "date": run["created_at"][:10], "duckdb": duckdb, "platforms": sorted(wanted)}
-    write(os.path.join(out, name, "build.json"), json.dumps(build, indent=1).encode())
+    write(os.path.join(folder, "build.json"), json.dumps(build, indent=1).encode())
     return build
 
 
@@ -199,10 +222,16 @@ def read(path):
         return f.read()
 
 
-def places(build, platform):
-    """Where DuckDB looks for a version, and for the current one."""
+def places(build, platform, channel):
+    """Where DuckDB looks for a version and, unless it is a release candidate, for the current one."""
     tail = f"{build['duckdb']}/{platform}/{build['name']}{SUFFIX}.gz"
-    return f"{build['name']}/{build['version']}/{tail}", tail
+    return [f"{build['name']}/{build['version']}/{tail}"] + ([] if candidate(channel, build["version"]) else [tail])
+
+
+def built(folder):
+    """The fetched builds, {folder: build}; one that was refused has no build.json."""
+    paths = sorted(glob.glob(os.path.join(folder, "*", "*", "build.json")))
+    return {os.path.dirname(path): json.loads(read(path)) for path in paths}
 
 
 def cmd_fetch(args):
@@ -217,38 +246,44 @@ def cmd_fetch(args):
                 print(f"{source['name']}: held back until it is announced")
         sources = [s for s in sources if not s.get("soon")]
     published = json.loads(read(args.published))["extensions"] if args.published else {}
-    failed = False
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        jobs = [(s["name"], pool.submit(fetch, s, args.channel, config["duckdb"], args.out,
-                                        published.get(s["name"], ()))) for s in sources]
-        for name, job in jobs:
+
+    def attempt(source):
+        """The lines to print and whether all went well. A refused candidate does not hold back the release."""
+        name, lines, good = source["name"], [], True
+        try:
+            wanted = refs(source, args.channel)
+        except subprocess.CalledProcessError as e:
+            return [f"{name}: gh failed, {e.stderr.decode(errors='replace').strip()}"], False
+        for ref in wanted:
             try:
-                build = job.result()
-                print(f"{name}: " + (f"{build['version']}, {', '.join(build['platforms'])}" if build
-                                     else f"nothing new for {args.channel}"))
+                build = fetch(source, args.channel, ref, config["duckdb"], args.out, published.get(name, ()))
+                result = f"{build['version']}, {', '.join(build['platforms'])}" if build else "nothing new"
             except (Refused, zipfile.BadZipFile) as e:
-                failed = True
-                print(f"{name}: refused, {e}")
+                result, good = f"refused, {e}", False
             except subprocess.CalledProcessError as e:
-                failed = True
-                print(f"{name}: gh failed, {e.stderr.decode(errors='replace').strip()}")
-    return failed
+                result, good = f"gh failed, {e.stderr.decode(errors='replace').strip()}", False
+            lines.append(f"{name} {ref}: {result}")
+        return lines or [f"{name}: no release yet"], good
+
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(attempt, sources))
+    for lines, _ in results:
+        print("\n".join(lines))
+    return not all(good for _, good in results)
 
 
 def cmd_sign(args):
-    for name in sorted(os.listdir(args.builds)):
-        if not os.path.isfile(os.path.join(args.builds, name, "build.json")):
-            continue  # refused while it was fetched
-        build = json.loads(read(os.path.join(args.builds, name, "build.json")))
+    for folder, build in built(args.builds).items():
+        name = build["name"]
         belongs(build["version"], build["ref"], build["commit"])
 
         def sign(platform):
-            data = read(os.path.join(args.builds, name, platform + SUFFIX))
+            data = read(os.path.join(folder, platform + SUFFIX))
             version = check(data, platform, build["duckdb"])
-            if version != build["version"] or name != build["name"]:
+            if version != build["version"] or os.path.basename(os.path.dirname(folder)) != name:
                 raise Refused(f"{name}: the build does not match its description")
             packed = gzip.compress(signed(data, args.key), 6, mtime=0)
-            for place in places(build, platform):
+            for place in places(build, platform, args.channel):
                 write(os.path.join(args.out, args.channel, place), packed)
 
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -267,7 +302,7 @@ def cmd_verify(args):
             data = gzip.decompress(read(path))
             found = footer(data)
             build = {"name": file[:-len(SUFFIX + ".gz")], "version": found["version"], "duckdb": found["duckdb"]}
-            if place not in places(build, found["platform"]):
+            if place not in places(build, found["platform"], args.channel):
                 raise Refused(f"{place}: its footer says {found}")
             if not verifies(data, args.key):
                 raise Refused(f"{place}: not signed with this key")

@@ -58,7 +58,7 @@ jobs:
       # A refused extension fails this job, but does not hold back the others.
       - id: builds
         if: ${{ !cancelled() }}
-        run: if ls builds/*/build.json; then echo "builds=yes" >> "$GITHUB_OUTPUT"; fi
+        run: if ls builds/*/*/build.json; then echo "builds=yes" >> "$GITHUB_OUTPUT"; fi
       - if: ${{ !cancelled() && steps.builds.outputs.builds }}
         uses: actions/upload-artifact@v7
         with:
@@ -124,7 +124,7 @@ jobs:
         run: |
           host=$(python3 -c "import sys; sys.path.insert(0, 'publish'); import upload; print(upload.HOSTS['$CHANNEL'])")
           failed=0
-          for build in builds/*/build.json; do
+          for build in builds/*/*/build.json; do
             publish/install_check.sh cli/duckdb "https://$host/$CHANNEL" \
               "$(jq -r .name "$build")" "$(jq -r .version "$build")" || failed=1
           done
