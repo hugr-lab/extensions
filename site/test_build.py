@@ -57,6 +57,18 @@ class Pages(unittest.TestCase):
         page = html.unescape(build.detail(CATALOG, extension("tsql"), "stable"))
         self.assertIn("INSTALL tsql FROM hugr_nightly;", page)
 
+    def test_an_extension_we_do_not_carry_is_refused(self):
+        catalog = copy.deepcopy(CATALOG)
+        catalog["extensions"][0].update(stable=[], nightly=[])
+        with tempfile.TemporaryDirectory() as out:
+            path = os.path.join(out, "catalog.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(catalog, f)
+            run = subprocess.run([sys.executable, os.path.join(HERE, "build.py"), path, out],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("in neither of our repositories: mssql", run.stderr)
+
     def test_descriptions_are_text(self):
         catalog = copy.deepcopy(CATALOG)
         for ext in catalog["extensions"]:

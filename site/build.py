@@ -228,6 +228,9 @@ def main():
     args = parser.parse_args()
     with open(args.catalog, encoding="utf-8") as f:
         cat = json.load(f)
+    absent = [e["name"] for e in cat["extensions"] if not e["stable"] and not e["nightly"]]
+    if absent:
+        parser.error(f"in neither of our repositories: {', '.join(absent)}")
     shutil.copytree(os.path.join(HERE, "assets"), os.path.join(args.out, "assets"), dirs_exist_ok=True)
     pages = {"index.html": index(cat, args.channel)}
     for ext in cat["extensions"]:
