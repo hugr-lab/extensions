@@ -2,8 +2,11 @@
 """Downloads from our repositories in the last seven full days (UTC), as Cloudflare counted them: site/downloads.py
 
 Needs CLOUDFLARE_ZONE_ID and CLOUDFLARE_ANALYTICS_TOKEN, a token that may only read the analytics of the zone. Asks for sums
-by file: no addresses, no single requests. Only DuckDB's own requests count, so our checks of the public address do not, but
-the install test of each publication does. Cloudflare may estimate large numbers from a sample."""
+by file: no addresses, no single requests. Cloudflare may estimate large numbers from a sample.
+
+DuckDB asks for the size with HEAD and then for the whole file as one range, so a download is one GET with the status 206
+(seen on 2026-12-28: as many bytes for each as the file has). Only DuckDB's own requests count, so our checks of the public
+address do not, but the install test of each publication does."""
 import datetime
 import json
 import os
@@ -57,7 +60,7 @@ def week(today):
         start = today - datetime.timedelta(days=back)
         yield {"datetime_geq": f"{start}T00:00:00Z", "datetime_lt": f"{start + datetime.timedelta(days=1)}T00:00:00Z",
                "requestSource": "eyeball", "clientRequestHTTPHost_in": sorted(upload.HOSTS.values()),
-               "clientRequestHTTPMethodName": "GET", "edgeResponseStatus": 200, "userAgent_like": "duckdb/%",
+               "clientRequestHTTPMethodName": "GET", "edgeResponseStatus_in": [200, 206], "userAgent_like": "duckdb/%",
                "clientRequestPath_like": "%.duckdb_extension.gz"}
 
 
@@ -74,7 +77,10 @@ def total(groups):
 
 def last_week(zone, token, today=None, ask=ask):
     today = today or datetime.datetime.now(datetime.timezone.utc).date()
-    return total(group for day in week(today) for group in rows(ask({"zone": zone, "filter": day}, token)))
+    sums = total(group for day in week(today) for group in rows(ask({"zone": zone, "filter": day}, token)))
+    if not any(sums.values()):  # the install test of our own publications alone is more
+        raise SystemExit("Cloudflare: no downloads at all in a week, the question no longer fits")
+    return sums
 
 
 if __name__ == "__main__":
