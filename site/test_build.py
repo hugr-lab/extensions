@@ -2,6 +2,7 @@
 """Checks collect.py and the pages build.py writes, without network: python3 site/test_build.py"""
 import contextlib
 import copy
+import datetime
 import html
 import json
 import os
@@ -18,6 +19,7 @@ sys.path.insert(0, HERE)
 import build  # noqa: E402
 import check  # noqa: E402
 import collect  # noqa: E402
+import downloads  # noqa: E402
 import story  # noqa: E402
 
 SAMPLE = os.path.join(HERE, "sample")
@@ -184,6 +186,54 @@ class Collect(unittest.TestCase):
         for bad in (footer.replace("/impressum/", "/"), "<html>Not found</html>", footer + "<script>"):
             with self.assertRaises(SystemExit):
                 collect.part("footer", bad)
+
+
+def group(host, path, count):
+    return {"count": count, "dimensions": {"clientRequestHTTPHost": host, "clientRequestPath": path}}
+
+
+def answered(groups):
+    return {"data": {"viewer": {"zones": [{"httpRequestsAdaptiveGroups": groups}]}}, "errors": None}
+
+
+class Downloads(unittest.TestCase):
+    STABLE, NIGHTLY = "extensions.hugr-lab.com", "extensions-nightly.hugr-lab.com"
+
+    def test_both_places_of_a_file_count_for_its_channel(self):
+        file = "v2.0.1/osx_arm64/tsql.duckdb_extension.gz"
+        self.assertEqual(downloads.total([
+            group(self.STABLE, f"/stable/{file}", 3), group(self.STABLE, f"/stable/tsql/v0.1.0/{file}", 2),
+            group(self.NIGHTLY, f"/nightly/tsql/abc1234/{file}", 5),
+            group(self.STABLE, f"/nightly/{file}", 100), group(self.STABLE, f"/stable/acl/v1/{file}", 100),
+            group(self.STABLE, "/stable/other.duckdb_extension.gz", 100)]),
+            {"stable": {"tsql": 5}, "nightly": {"tsql": 5}})
+
+    def test_a_week_is_seven_full_days(self):
+        asked = []
+
+        def ask(variables, token):
+            asked.append(variables["filter"])
+            return answered([group(self.STABLE, "/stable/v2.0.1/linux_amd64/cpt.duckdb_extension.gz", 1)])
+        found = downloads.last_week("zone", "token", datetime.date(2027, 1, 3), ask)
+        self.assertEqual(found, {"stable": {"cpt": 7}, "nightly": {}})
+        self.assertEqual((asked[0]["datetime_geq"], asked[-1]["datetime_lt"]),
+                         ("2026-12-27T00:00:00Z", "2027-01-03T00:00:00Z"))
+        self.assertEqual([day["datetime_geq"] for day in asked[1:]], [day["datetime_lt"] for day in asked[:-1]])
+
+    def test_no_figures_rather_than_wrong_ones(self):
+        for bad in ({"data": None, "errors": [{"message": "not authorized"}]}, {"data": {"viewer": {"zones": []}}},
+                    answered([group(self.STABLE, "/", 1)] * downloads.LIMIT)):
+            with self.assertRaises(SystemExit):
+                downloads.rows(bad)
+
+    def test_the_pages_show_ours_only_when_counted(self):
+        self.assertNotIn("updates included", build.index(CATALOG) + build.detail(CATALOG, extension(CATALOG, "tresor")))
+        cat = changed(tresor={"downloads": {"stable": 1234, "nightly": 0}})
+        self.assertIn("<li>1,234 <small>hugr</small></li><li>0 <small>hugr_nightly</small></li>"
+                      "<li>861 <small>community</small></li>", build.index(cat))
+        self.assertIn("updates included", build.index(cat))
+        self.assertIn("Downloaded 1,234 times from hugr and 0 times from hugr_nightly last week",
+                      build.detail(cat, extension(cat, "tresor")))
 
 
 PAGE = "---\ndescription: What it does.\nlicense: MIT\n---\n\n## One\n\n"

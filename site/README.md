@@ -18,6 +18,11 @@ python3 site/test_build.py          # without network, on site/sample
   shows the one of the release before it.
 - `pages/<name>@<tag>/` corrects the page of a release that is out. It is used while that tag is the latest release.
 - Versions, dates and platforms come from the `index.json` of each repository. What has no release is marked "Soon".
+- Downloads from our repositories come from Cloudflare's own analytics (`downloads.py`): sums by file, for the last seven
+  full days, of what DuckDB itself fetched. That needs the secret `CLOUDFLARE_ANALYTICS_TOKEN` (permission Zone, Analytics,
+  Read, for hugr-lab.com only) and the variable `CLOUDFLARE_ZONE_ID`; without the secret the pages show the community's
+  figures alone. The install test of each publication is counted too. The privacy policy has to mention the counting
+  before the secret is set.
 - The SQL is written twice, by `build.py` for the first view and by `assets/site.js` after a choice: change both.
 - `/assets/site.css` and `/assets/site.js` belong to hugr-lab.com. Its security policy allows nothing from other hosts.
 

@@ -44,6 +44,9 @@ jobs:
           persist-credentials: false
       - name: Build from what is published
         env:
+          # Without them the pages show no downloads from our repositories.
+          CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
           REPOSITORIES: ${{ vars.SITE_REPOSITORIES == 'true' && 'true' || '' }}
         run: |
           # REPOSITORIES=true: the texts come from docs/extension-page/ of each extension.
