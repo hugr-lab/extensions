@@ -220,7 +220,13 @@ class Downloads(unittest.TestCase):
                          ("2026-12-27T00:00:00Z", "2027-01-03T00:00:00Z"))
         self.assertEqual([day["datetime_geq"] for day in asked[1:]], [day["datetime_lt"] for day in asked[:-1]])
 
+    def test_a_file_fetched_as_a_range_counts(self):  # DuckDB 2.0.1 does; a filter for 200 alone found nothing
+        for day in downloads.week(datetime.date(2027, 1, 3)):
+            self.assertEqual((day["clientRequestHTTPMethodName"], day["edgeResponseStatus_in"]), ("GET", [200, 206]))
+
     def test_no_figures_rather_than_wrong_ones(self):
+        with self.assertRaises(SystemExit):
+            downloads.last_week("zone", "token", datetime.date(2027, 1, 3), lambda variables, token: answered([]))
         for bad in ({"data": None, "errors": [{"message": "not authorized"}]}, {"data": {"viewer": {"zones": []}}},
                     answered([group(self.STABLE, "/", 1)] * downloads.LIMIT)):
             with self.assertRaises(SystemExit):
