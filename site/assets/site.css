@@ -77,6 +77,8 @@ tr > :last-child { padding-right: 0; }
 .list tbody th a:hover { color: var(--link); }
 .list tbody th p { margin: 4px 0 0; font-size: 15px; color: var(--soft); max-width: 52ch; }
 .plats { display: grid; grid-template-columns: repeat(3, 84px); margin: 0; padding: 0; list-style: none; white-space: normal; }
+.counts { margin: 0; padding: 0; list-style: none; }
+.counts small { display: inline; }
 .foot { color: var(--soft); font-size: 14px; }
 
 .two { background: var(--band); }

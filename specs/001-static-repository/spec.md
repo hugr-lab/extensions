@@ -125,8 +125,9 @@ by the rehearsal workflow on 2026-12-28.
   root of `extensions.hugr-lab.com` redirects there.
 - Each entry shows our versions and the community one, which may lag behind.
 - Community downloads: `community-extensions.duckdb.org/downloads-last-week.json`.
-- Ours are not counted yet. Planned: a Worker in front of R2 counts successful GETs from the start of a file, and a daily total is kept in R2. Over
-  https `UPDATE EXTENSIONS` downloads everything again, so the figure is called "downloads, updates included".
+- Ours: the analytics Cloudflare keeps for the zone anyway, for at least 31 days, asked for sums by file (2026-12-29; this
+  replaces the planned Worker). Over https `UPDATE EXTENSIONS` downloads everything again, so the site says "updates
+  included".
 
 ## Extensions
 

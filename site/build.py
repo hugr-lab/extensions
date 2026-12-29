@@ -216,6 +216,13 @@ def released(ext):
     return f'{esc(shown["version"])}{kind}<small>{esc(shown["date"])}</small>'
 
 
+def loaded(cat, ext):
+    """Downloads last week by repository, [(name, number)]; ours only when they were counted."""
+    ours = ext.get("downloads") or {}
+    found = [(cat["names"][c], ours[c]) for c in ("stable", "nightly") if c in ours and ext[c]]
+    return found + ([("community", ext["community"]["downloads"])] if ext["community"] else [])
+
+
 def index(cat):
     first = min(cat["extensions"], key=lambda e: not release(e))  # the first one with a release
     end = "index.html" if cat.get("preview") else ""
@@ -226,14 +233,17 @@ def index(cat):
                  if ext["nightly"] else '<span class="none">None</span>')
         plats = "".join(f"<li>{label}<small>{esc(', '.join(archs(ext, key)))}</small></li>"
                         for key, label in OS_NAMES if archs(ext, key)) or '<li class="none">None yet</li>'
-        community = number(ext["community"]["downloads"]) if ext["community"] else '<span class="none">Not there</span>'
+        counts = "".join(f"<li>{number(count)} <small>{esc(repo)}</small></li>" for repo, count in loaded(cat, ext))
+        counts = f'<ul class="counts">{counts}</ul>' if counts else '<span class="none">No figures</span>'
         rows.append(f"""<tr><th scope="row"><a href="{name}/{end}">{name}</a><p>{esc(ext['description'])}</p>
 <small>License: {esc(ext['license'])}</small></th>
 <td data-l="hugr">{released(ext)}</td><td data-l="hugr_nightly">{night}</td>
 <td data-l="Runs on"><ul class="plats">{plats}</ul></td>
-<td class="n" data-l="From community last week">{community}</td></tr>""")
+<td class="n" data-l="Downloads last week">{counts}</td></tr>""")
     prints = "".join(f"<div><dt>{esc(cat['names'][channel])}, {use}</dt><dd><code>{esc(value)}</code></dd></div>"
                      for channel, pair in cat["keys"].items() for use, value in zip(("in use", "spare"), pair))
+    counted = ("; ours are the downloads by DuckDB in the last seven full days, updates included"
+               if any(e.get("downloads") for e in cat["extensions"]) else "")
     host = cat["hosts"]["stable"]
     by_host = f"CREATE EXTENSION REPOSITORY {host};\nINSTALL {first['name']} FROM {host};"
     body = f"""<section class="hero"><div class="in">{RINGS}
@@ -246,13 +256,13 @@ looks only among its own and the community extensions.</p>
 <h2>All extensions</h2>
 <table><thead><tr><th scope="col">Extension</th><th scope="col">hugr</th><th scope="col">hugr_nightly</th>
 <th scope="col">Runs on</th>
-<th scope="col" class="n">Downloads<small>community, last week</small></th></tr></thead>
+<th scope="col" class="n">Downloads<small>last week</small></th></tr></thead>
 <tbody>
 {chr(10).join(rows)}
 </tbody></table>
 <p class="foot">Updated {esc(cat['updated'])}, built for DuckDB {esc(cat['duckdb'])}. Community figures are
-<a href="https://community-extensions.duckdb.org/downloads-last-week.json">DuckDB's own</a>. What builds and signs all
-this is <a href="https://github.com/hugr-lab/extensions">on GitHub</a>.</p>
+<a href="https://community-extensions.duckdb.org/downloads-last-week.json">DuckDB's own</a>{counted}. What builds and
+signs all this is <a href="https://github.com/hugr-lab/extensions">on GitHub</a>.</p>
 </section>
 <section class="two"><div class="in">
 <div><h2>Which repository</h2>
@@ -294,6 +304,8 @@ def detail(cat, ext):
                      f'week.</p>')
     else:
         community = "<p>Not in DuckDB's community repository yet.</p>"
+    own = [f"{number(count)} times from {esc(repo)}" for repo, count in loaded(cat, ext) if repo != "community"]
+    own = f"<h2>From us</h2><p>Downloaded {' and '.join(own)} last week, updates included.</p>" if own else ""
     example = f'<h2>{"Try it" if sources(cat, ext) else "Example"}</h2>{code(ext["example"])}' if ext["example"] else ""
     note = f'<p class="note">{esc(ext["note"])}</p>' if ext["note"] else ""
     docs = f'<a href="{esc(ext["docs"])}">Documentation</a>' if ext["docs"] else ""
@@ -315,7 +327,7 @@ def detail(cat, ext):
 </div><aside>
 <p class="links">{docs}<a href="https://github.com/{esc(ext['repo'])}">Source on GitHub</a></p>
 <dl>{plats}<div><dt>License</dt><dd>{esc(ext['license'])}</dd></div></dl>
-<h2>From community</h2>{community}
+{own}<h2>From community</h2>{community}
 </aside></section>"""
     return page(cat, f"{ext['name']}, a DuckDB extension by Hugr Lab", ext["description"], body,
                 f"{ext['name']}/")

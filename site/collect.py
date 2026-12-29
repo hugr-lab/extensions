@@ -5,6 +5,8 @@ Versions come from the index of each of our repositories, texts from extensions.
 the community repository from DuckDB, and the header and footer from hugr-lab.com. If anything does not answer or does not
 fit, it fails, and the published site stays as it is.
 
+With CLOUDFLARE_ANALYTICS_TOKEN and CLOUDFLARE_ZONE_ID in the environment it also asks how often our files were downloaded.
+
 With --repositories the texts come from docs/extension-page/ of each extension's repository, at the commits that are
 published. One that breaks the rules is listed in <out>/problems.txt, and an older or our own text takes its place."""
 import argparse
@@ -23,6 +25,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "publish"))
 sys.path.insert(0, HERE)
+import downloads as counter  # noqa: E402
 import story  # noqa: E402
 import upload  # noqa: E402
 
@@ -197,7 +200,10 @@ def main():
     own = [{**{"description": "", "license": "", "docs": "", "note": "", "example": ""}, **text, **texts_of(
         text, *([v for v in published[c].get(text["name"], []) if v["duckdb"] == duckdb] for c in ("stable", "nightly")),
         os.path.join(out, "pages", text["name"]), args.repositories, problems)} for text in texts]
-    extensions = [{**text, "community": there, **{
+    token = os.environ.get("CLOUDFLARE_ANALYTICS_TOKEN")
+    counted = counter.last_week(os.environ["CLOUDFLARE_ZONE_ID"], token) if token else None
+    extensions = [{**text, "community": there,
+                   "downloads": counted and {c: counted[c].get(text["name"], 0) for c in published}, **{
         c: [{k: v[k] for k in ("version", "date", "platforms")} for v in published[c].get(text["name"], [])
             if v["duckdb"] == duckdb] for c in published}} for text, there in zip(own, theirs)]
     catalog = {"updated": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "duckdb": duckdb,
