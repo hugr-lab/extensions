@@ -1,5 +1,5 @@
 {
-  "name": "hugr-lab",
+  "name": "hugr-lab-extensions",
   "description": "Skills for agents that work on the DuckDB extensions of hugr-lab",
   "owner": { "name": "hugr-lab" },
   "plugins": [
