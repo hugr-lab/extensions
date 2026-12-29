@@ -341,6 +341,7 @@ class Texts(unittest.TestCase):
             check.preview(self.folder, out, "emeans")
             with open(os.path.join(out, "emeans", "index.html"), encoding="utf-8") as f:
                 self.assertRegex(f.read(), "(?s)New in nightly.*Something new")
+            check.preview(self.folder, out, "xmla")  # it cannot be installed yet
 
 
 class Versions(unittest.TestCase):
