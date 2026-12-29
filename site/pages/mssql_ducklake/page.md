@@ -43,6 +43,8 @@ can be a local folder too. For S3, create a
 
 ## Good to know
 
+- Update from 0.2.0: that version could lose rows in queries that ran in parallel. `INSTALL` keeps the version you have, so
+  run `FORCE INSTALL mssql_ducklake FROM hugr`, and start DuckDB again.
 - It is experimental.
 - It replaces the stock `ducklake` extension, which cannot be loaded beside it. Load
   `mssql_ducklake` before the first `ATTACH 'ducklake:...'`, or DuckDB loads the stock one.
