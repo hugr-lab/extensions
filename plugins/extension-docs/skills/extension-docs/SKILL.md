@@ -121,7 +121,8 @@ jobs:
 ## Documentation for users
 
 Which text to update and when (docs site, changelog, the page on hugr-lab.com/extensions) is in the skill
-`extension-docs:extension-docs`. Use it before a pull request that changes what users see and before a release. If you do
-not have it, ask the user to install it:
-`claude plugin marketplace add hugr-lab/extensions && claude plugin install extension-docs@hugr-lab`
+`extension-docs`. Use it before a pull request that changes what users see and before a release.
 ```
+
+Do not put the installation there: each person installs the skill once for all projects, as the `README.md` of
+`hugr-lab/extensions` says.

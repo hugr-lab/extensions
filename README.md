@@ -21,11 +21,18 @@ LOAD mssql FROM hugr;
 
 The site's generator is in [site/](site/README.md).
 
-Agents that work on one of the extensions learn from a skill which documentation to update and when:
+## The skill for agents
+
+Agents that work on one of the extensions learn from the skill `extension-docs` which documentation to update and when.
+Install it once on your machine; it then works in all your projects:
 
 ```bash
 claude plugin marketplace add hugr-lab/extensions
-claude plugin install extension-docs@hugr-lab
+claude plugin install extension-docs@hugr-lab-extensions --scope user
 ```
+
+The `CLAUDE.md` of an extension only says when to use the skill, not how to install it.
+
+## License
 
 The code of this repository is MIT. Each extension has its own license.
