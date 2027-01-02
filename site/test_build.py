@@ -158,7 +158,7 @@ class Pages(unittest.TestCase):
         self.assertIn("Connect it to SQL Server", page)
         self.assertRegex(page, r'og:image" content="https://hugr-lab.com/extensions/assets/pages/tsql/card-\w+.png"')
         self.assertRegex(page, r'src="../assets/pages/tsql/ssms-\w+.png" width="318"')
-        other = build.detail(CATALOG, extension(CATALOG, "cpt"))
+        other = build.detail(CATALOG, {**extension(CATALOG, "cpt"), "name": "no_page"})
         self.assertNotIn('class="in story"', other)
         self.assertIn("social-card.png", other)
 
@@ -385,7 +385,7 @@ class Versions(unittest.TestCase):
         self.assertEqual(self.choose(files, name="mssql"), (ours, False, 0))  # nightly.md is theirs from now on
         self.assertEqual(self.choose({("v2", "page.md"): PAGE + "a", **files}, name="mssql", repositories=False),
                          (ours, True, 0))
-        self.assertEqual(self.choose({}, name="cpt"), (None, False, 0))
+        self.assertEqual(self.choose({}, name="no_page"), (None, False, 0))
 
 
 if __name__ == "__main__":
