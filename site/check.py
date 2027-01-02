@@ -40,8 +40,7 @@ def preview(folder, out, name):
     ext.update(story.Story(folder, "page.md", str).fields, example="")
     if os.path.isfile(os.path.join(folder, "nightly.md")) and not build.release(ext):  # it is shown beside a release only
         ext["stable"] = [{"version": "v0.0.0", "date": "2026-01-01", "platforms": ["linux_amd64"]}]
-    cat.update(preview=True, extensions=[ext] + [e for e in cat["extensions"] if e["name"] in ext["requires"]],
-               pages=os.path.join(out, "texts"))
+    cat.update(preview=True, pages=os.path.join(out, "texts"))
     for kind in ("release", "nightly"):
         shutil.copytree(folder, os.path.join(cat["pages"], name, kind), dirs_exist_ok=True)
     build.write(cat, out)

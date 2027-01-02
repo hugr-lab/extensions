@@ -24,22 +24,12 @@
  {
   "name": "cpt",
   "repo": "hugr-lab/duck-changepoint",
-  "license": "MIT",
-  "description": "Change point detection in SQL, offline (PELT, binary segmentation, CROPS) and online.",
-  "example": "-- 1-based segment ends per sensor\nSELECT sensor_id, cpt_pelt(list(value ORDER BY ts), 'l2') AS segment_ends\nFROM readings\nGROUP BY sensor_id;",
-  "requires": [],
-  "note": "",
-  "docs": ""
+  "requires": []
  },
  {
   "name": "emeans",
   "repo": "hugr-lab/duck-emeans",
-  "license": "MIT",
-  "description": "e-means clustering in SQL, in memory or streamed from a query larger than memory.",
-  "example": "-- the nearest centroid of one vector, 1-based, and the squared distance to it\nSELECT emeans_assign([9, 9], [[0, 0], [10, 10]]);\n-- {'label': 2, 'sq_distance': 2.0}",
-  "requires": [],
-  "note": "",
-  "docs": ""
+  "requires": []
  },
  {
   "name": "acl",
@@ -56,21 +46,11 @@
  {
   "name": "xmla",
   "repo": "hugr-lab/xmla-extention",
-  "license": "Apache-2.0",
-  "description": "Query SQL Server Analysis Services over native XMLA from Linux.",
-  "example": "CREATE SECRET ssas (TYPE xmla, MECHANISM 'ntlm', USER 'reader', PASSWORD '...');\nATTACH 'host=ssas-host port=2383 secret=ssas' AS aw (TYPE xmla);\nSELECT * FROM aw.\"Adventure Works\".DimProduct LIMIT 10;",
-  "requires": [],
-  "note": "",
-  "docs": ""
+  "requires": []
  },
  {
   "name": "hugr_node",
   "repo": "hugr-lab/hugr-node",
-  "license": "BUSL-1.1",
-  "description": "The hugr platform's node agent: cluster profile, node groups, drift and fleet operations.",
-  "example": "",
-  "requires": [],
-  "note": "Usually installed by the hugr platform, not by hand.",
-  "docs": ""
+  "requires": []
  }
 ]
